@@ -37,3 +37,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** package.json 의 버전 (vite define) */
+declare const __APP_VERSION__: string;

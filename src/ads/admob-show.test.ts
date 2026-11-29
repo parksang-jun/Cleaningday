@@ -117,3 +117,46 @@ describe('AdMob 보상형 광고', () => {
     expect(listening()).toBe(0);
   });
 });
+
+describe('광고를 받지 못했을 때 뒤에서 다시 받기 (2026-11-29 제보: 계속 "광고 없음")', () => {
+  it('간격은 30초에서 시작해 두 배씩 늘고 5분을 넘지 않는다', async () => {
+    const { retryDelayMs } = await import('./admob');
+    expect([0, 1, 2, 3, 4, 9].map(retryDelayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+  });
+
+  it('처음 요청이 비어 돌아와도, 사용자가 누르기 전에 스스로 다시 받아 준비해 둔다', async () => {
+    vi.useFakeTimers();
+    try {
+      loadOk = false;
+      loads = 0;
+      const { AdMobAds } = await import('./admob');
+      const ads = new AdMobAds();
+      const init = ads.init();
+      await vi.advanceTimersByTimeAsync(2000); // ATT 대기 등
+      await init;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ads.rewardedReadyNow()).toBe(false);
+      const first = loads;
+      expect(first).toBeGreaterThan(0);
+      loadOk = true; // 이제 광고가 채워진다
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(loads).toBe(first + 1);
+      expect(ads.rewardedReadyNow()).toBe(true);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(loads).toBe(first + 1); // 준비됐으면 더 요청하지 않는다
+    } finally {
+      vi.useRealTimers();
+      loadOk = true;
+    }
+  });
+
+  it('같은 광고를 동시에 두 번 요청하지 않는다', async () => {
+    loadOk = true;
+    const ads = await boot();
+    loads = 0;
+    const a = (ads as unknown as { loadRewarded(): Promise<void> }).loadRewarded();
+    const b = (ads as unknown as { loadRewarded(): Promise<void> }).loadRewarded();
+    await Promise.all([a, b]);
+    expect(loads).toBe(1);
+  });
+});

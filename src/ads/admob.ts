@@ -72,6 +72,11 @@ const SHOW_WATCHDOG_MS = 8000;
 const REWARD_GRACE_MS = 400;
 /** 준비된 보상형 광고가 없을 때 그 자리에서 불러오기를 기다리는 시간 */
 const REWARDED_LOAD_WAIT_MS = 7000;
+/** 광고를 받지 못했을 때 뒤에서 다시 받아 보는 횟수와 간격 */
+export const RETRY_MAX = 8;
+export function retryDelayMs(attempt: number): number {
+  return Math.min(30_000 * 2 ** Math.max(0, attempt), 300_000);
+}
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(label)), ms))]);
 }
@@ -223,26 +228,63 @@ export class AdMobAds implements AdsProvider {
     return this.consent === '-' || this.consent === String(AdmobConsentStatus.OBTAINED) || this.consent === String(AdmobConsentStatus.NOT_REQUIRED);
   }
 
-  private async loadInterstitial(): Promise<void> {
-    try {
-      await AdMob.prepareInterstitial({ adId: this.ids.interstitial, isTesting: this.ids.isTesting, npa: this.npa });
-      this.interstitialReady = true;
-    } catch (e) {
-      this.interstitialReady = false;
-      this.note('전면로드', e);
-      track('ads_interstitial_load_error', { message: String(e) });
-    }
+  /**
+   * 광고를 받지 못했을 때 뒤에서 다시 받아 본다(30초 → 1분 → 2분 → 4분 → 5분 …, RETRY_MAX 번까지).
+   * 전에는 앱을 켤 때 한 번 받고, 실패하면 사용자가 광고 버튼을 누를 때까지 다시 시도하지 않아
+   * 처음 요청이 비어 돌아온 날은 계속 "광고 없음"이 떴다. 보여 주는 횟수(빈도 정책)와는 무관하다.
+   */
+  private retries = { interstitial: 0, rewarded: 0 };
+  private retryTimers: Partial<Record<'interstitial' | 'rewarded', ReturnType<typeof setTimeout>>> = {};
+  private inflight: Partial<Record<'interstitial' | 'rewarded', Promise<void>>> = {};
+
+  private scheduleRetry(kind: 'interstitial' | 'rewarded'): void {
+    if (this.retryTimers[kind] || this.retries[kind] >= RETRY_MAX) return;
+    const wait = retryDelayMs(this.retries[kind]++);
+    this.retryTimers[kind] = setTimeout(() => {
+      delete this.retryTimers[kind];
+      void (kind === 'rewarded' ? this.loadRewarded() : this.loadInterstitial());
+    }, wait);
   }
 
-  private async loadRewarded(): Promise<void> {
-    try {
-      await AdMob.prepareRewardVideoAd({ adId: this.ids.rewarded, isTesting: this.ids.isTesting, npa: this.npa });
-      this.rewardedReady = true;
-    } catch (e) {
-      this.rewardedReady = false;
-      this.note('보상형로드', e);
-      track('ads_rewarded_load_error', { message: String(e) });
-    }
+  /** 같은 종류를 동시에 두 번 요청하지 않는다 — 진행 중인 요청이 있으면 그것을 기다린다 */
+  private loadOnce(kind: 'interstitial' | 'rewarded', run: () => Promise<void>): Promise<void> {
+    const cur = this.inflight[kind];
+    if (cur) return cur;
+    const p = run().finally(() => delete this.inflight[kind]);
+    this.inflight[kind] = p;
+    return p;
+  }
+
+  private loadInterstitial(): Promise<void> {
+    return this.loadOnce('interstitial', async () => {
+      try {
+        await AdMob.prepareInterstitial({ adId: this.ids.interstitial, isTesting: this.ids.isTesting, npa: this.npa });
+        this.interstitialReady = true;
+        this.retries.interstitial = 0;
+        delete this.errs['전면로드'];
+      } catch (e) {
+        this.interstitialReady = false;
+        this.note('전면로드', e);
+        track('ads_interstitial_load_error', { message: String(e) });
+        this.scheduleRetry('interstitial');
+      }
+    });
+  }
+
+  private loadRewarded(): Promise<void> {
+    return this.loadOnce('rewarded', async () => {
+      try {
+        await AdMob.prepareRewardVideoAd({ adId: this.ids.rewarded, isTesting: this.ids.isTesting, npa: this.npa });
+        this.rewardedReady = true;
+        this.retries.rewarded = 0;
+        delete this.errs['보상형로드'];
+      } catch (e) {
+        this.rewardedReady = false;
+        this.note('보상형로드', e);
+        track('ads_rewarded_load_error', { message: String(e) });
+        this.scheduleRetry('rewarded');
+      }
+    });
   }
 
   /**

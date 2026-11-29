@@ -1258,6 +1258,31 @@ try {
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);
     assert((await coins()) === c0 + 50, 'sharing pays +50 coins');
+    // 공유가 실패하면 아무 반응 없이 끝나지 않고 안내가 뜬다 (다음 날로 넘겨 다시 누를 수 있게 한 뒤, 모든 공유 수단을 막는다)
+    {
+      const cf = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: false });
+      const pf = await cf.newPage();
+      pf.on('pageerror', (e) => errors.push(String(e)));
+      await pf.addInitScript(() => {
+        navigator.share = async () => { throw new Error('blocked'); };
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('blocked'); } }, configurable: true });
+      });
+      await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pf.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.setUnlocked(30, 3); });
+      await pf.waitForTimeout(500);
+      await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      const before = await pf.evaluate(() => window.__sparkle.coins());
+      await pf.click('[data-testid="invite-share"]');
+      await pf.waitForSelector('.toast');
+      assert((await pf.locator('.toast').first().innerText()).toLowerCase().includes('sharing'), 'a failed share shows a message instead of doing nothing');
+      assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'a failed share pays nothing');
+      await pf.evaluate(() => document.querySelectorAll('.toast').forEach((m) => m.remove()));
+      await pf.click('[data-act="settings"]');
+      await pf.click('[data-testid="diag-open"]');
+      const diag = await pf.locator('[data-testid="diag"]').innerText();
+      assert(diag.includes('1.3') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
+      await cf.close();
+    }
     assert((await pb.locator('[data-testid="invite-share"]').innerText()).includes('✓'), 'the share button shows it was claimed today');
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);

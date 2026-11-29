@@ -34,6 +34,7 @@ import { markReviewAsked, requestNativeReview, shouldAskReview } from './review'
 import { applyUpgrade, buyUpgrade, upgradeCost, upgradeGain, upgradeLevel } from './upgrades';
 import { allAreas, areaGate, areaOf, starsShort, totalStars } from './game/gates';
 import { leaderboard, rankScore } from './leaderboard';
+import { shareWith, type ShareOutcome, type ShareWays } from './share';
 import { claimShare, INVITE_COINS, myInviteCode, newInviteCode, redeemInvite, SHARE_COINS, shareClaimedToday } from './invite';
 import { canOfferSkip, RENT_COINS, SKIP_COINS, skipStage, spend, STAR_RETRY_COINS } from './coinUse';
 import { COMEBACK_COINS, ATTENDANCE, attendanceIndex, attendanceReward, CHEST_COINS, chestReady, claimChest, claimMission, MISSION_COINS, missionDone, missionProgress, MISSIONS, missions, recordClear, recordVisit, type MissionId } from './retention';
@@ -189,40 +190,75 @@ function bindInviteCard() {
   app.querySelector('[data-act="invite-code"]')?.addEventListener('click', openInviteCode);
 }
 
-/** 공유 창을 연다. 앱: OS 공유 창 / 웹: 브라우저 공유 또는 글 복사. 보냈으면(취소가 아니면) true */
-async function openShare(text: string): Promise<boolean> {
-  try {
-    if (Capacitor.isNativePlatform()) {
+/** 마지막 공유 실패 이유 — 진단 화면에서 본다 */
+let lastShareError = '';
+
+/** 공유 창을 연다 (share.ts): 앱 공유 창 → 브라우저 공유 → 글 복사 순으로 시도한다 */
+async function openShare(text: string): Promise<ShareOutcome> {
+  let native: ShareWays['native'] = null;
+  if (Capacitor.isNativePlatform()) {
+    native = async (tx, url) => {
       const { Share } = await import('@capacitor/share');
-      await Share.share({ text, url: SHARE_URL, dialogTitle: t('inviteTitle') });
-      return true;
+      await Share.share({ text: tx, url, dialogTitle: t('inviteTitle') });
+    };
+  }
+  const web = typeof navigator.share === 'function' ? (d: { text: string; url: string }) => navigator.share(d) : null;
+  const copy = navigator.clipboard?.writeText ? (tx: string) => navigator.clipboard.writeText(tx) : null;
+  return shareWith({ native, web, copy }, text, SHARE_URL);
+}
+
+let sharing = false;
+async function shareGame() {
+  if (sharing) return; // 공유 창이 떠 있는 동안 다시 눌러도 겹쳐 열지 않는다
+  sharing = true;
+  try {
+    const st = getStore();
+    const code = myInviteCode(st);
+    persist();
+    track('invite_share_open', {});
+    const res = await openShare(t('inviteMessage', { code, f: INVITE_COINS }));
+    if (!res.ok) {
+      if (res.reason === 'failed') {
+        lastShareError = res.error;
+        track('invite_share_error', { message: res.error.slice(0, 120) });
+        toast(esc(t('inviteFailed')), 'warn');
+      }
+      return;
     }
-    if (typeof navigator.share === 'function') {
-      await navigator.share({ text, url: SHARE_URL });
-      return true;
+    lastShareError = '';
+    if (res.via === 'copy') toast(esc(t('inviteCopied')));
+    const got = claimShare(getStore());
+    persist();
+    track('invite_share', { coins: got, via: res.via });
+    if (got > 0) {
+      sfx.buy();
+      toast(esc(t('inviteShared', { c: got })), 'good');
     }
-    await navigator.clipboard.writeText(`${text} ${SHARE_URL}`);
-    toast(t('inviteCopied'));
-    return true;
-  } catch {
-    return false; // 취소했거나 공유를 열 수 없음 — 보너스 없음
+    if (document.querySelector('.home')) renderHome();
+  } finally {
+    sharing = false;
   }
 }
 
-async function shareGame() {
-  const st = getStore();
-  const code = myInviteCode(st);
-  persist();
-  track('invite_share_open', {});
-  if (!(await openShare(t('inviteMessage', { code, f: INVITE_COINS })))) return;
-  const got = claimShare(getStore());
-  persist();
-  track('invite_share', { coins: got });
-  if (got > 0) {
-    sfx.buy();
-    toast(t('inviteShared', { c: got }), 'good');
-  }
-  if (document.querySelector('.home')) renderHome();
+/** 기기에서 바로 보는 진단 정보 (설정 > 문제 진단) — 광고·공유가 안 될 때 화면을 찍어 보내면 원인을 알 수 있다 */
+function openDiagnostics() {
+  const rows: Record<string, string> = {
+    앱: `${Capacitor.getPlatform()} · ${__APP_VERSION__}`,
+    ...ads.debug(),
+    공유오류: lastShareError || '-',
+  };
+  const text = Object.entries(rows).map(([k, v]) => `${k}: ${v}`).join('\n');
+  modal(
+    `<h2>${esc(t('diagTitle'))}</h2>
+    <pre class="diag" data-testid="diag">${esc(text)}</pre>
+    <div class="btn-row"><button class="btn btn--primary" data-act="copy">${t('diagCopy')}</button><button class="btn" data-act="close">${t('close')}</button></div>`,
+    (root, close) => {
+      root.querySelector('[data-act="close"]')!.addEventListener('click', close);
+      root.querySelector('[data-act="copy"]')!.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(text).then(() => toast(esc(t('diagCopied')), 'good'), () => undefined);
+      });
+    },
+  );
 }
 
 function openInviteCode() {
@@ -2969,6 +3005,7 @@ function openSettings() {
     </label>
     <a class="small" href="${esc(import.meta.env.VITE_PRIVACY_URL || './privacy.html')}" target="_blank" rel="noopener">${t('privacy')}</a>
     <button class="btn btn--sm" data-act="tour" data-testid="tour-replay">${t('tourReplay')}</button>
+    <button class="btn btn--sm" data-act="diag" data-testid="diag-open">${t('diagTitle')}</button>
     <button class="btn btn--sm" data-act="reset">${t('resetProgress')}</button>
     <button class="btn btn--block" data-act="close">${t('close')}</button>`,
     (root, close) => {
@@ -2990,6 +3027,10 @@ function openSettings() {
         reloadItems();
         close();
         renderHome();
+      });
+      root.querySelector('[data-act="diag"]')!.addEventListener('click', () => {
+        close();
+        openDiagnostics();
       });
       root.querySelector('[data-act="tour"]')!.addEventListener('click', () => {
         s.tourDone = false;
