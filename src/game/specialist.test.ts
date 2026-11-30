@@ -79,6 +79,45 @@ describe('닦이는 손맛', () => {
       }
     }
   })
+  // 자체 점검(2026-11-30): 닦개로 민 부스러기·빠르게 문질러 번진 음료가 옆 칸으로 조금씩 옮겨 갈 때,
+  // 깨끗한 칸에 화면에는 안 그려지는 양(0.05 밑)으로 내려앉거나 떠난 자리에 그만큼 남아 진행률만 깎았다
+  it.each([
+    ['crumbs', 1 / 30],
+    ['crumbs', 1 / 60],
+    ['crumbs', 1 / 120],
+    ['spill', 1 / 30],
+    ['spill', 1 / 60],
+    ['spill', 1 / 120],
+  ] as const)('밀려나거나 번진 자리에도 안 보이는 찌꺼기가 남지 않는다 (%s, dt %f)', (dirt, dt) => {
+    const lv = LEVELS[0]
+    const s = new CleanSession(lv, undefined, lv.seed, { mess: false })
+    s.clearAll()
+    const cy = Math.floor(s.h / 2)
+    const ti = DIRT_TYPES.indexOf(dirt)
+    for (let x = 8; x < 16; x++) {
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        s.amount[y * s.w + x] = 0.6
+        s.type[y * s.w + x] = ti
+      }
+    }
+    const sum = () => s.amount.reduce((n, a) => n + a, 0)
+    const before = sum()
+    const speed = 21 // 칸/초 — BLOT_FAST(10)보다 빨라 음료는 번지고, 부스러기는 닦개에 밀려난다
+    let moved = false
+    for (let rep = 0; rep < 6; rep++) {
+      const steps = Math.round(14 / (speed * dt))
+      for (let k = 0; k < steps; k++) {
+        const x = 6 + (rep % 2 ? steps - k : k) * speed * dt
+        s.tick(dt)
+        const ev = s.scrub(BASE_TOOLS.cloth, x, cy + 0.5, dt)
+        if (ev.some((e) => e.kind === 'noeffect' && (e.reason === 'pushed' || e.reason === 'smeared'))) moved = true
+        const faint = Array.from(s.amount).filter((a) => a > 0 && a < CLEAR_BELOW)
+        expect(faint, `${rep}회째 ${k}번째 문지름 뒤 옅은 칸 ${faint.length}개 (가장 옅은 것 ${Math.min(...faint).toFixed(4)})`).toHaveLength(0)
+      }
+    }
+    expect(moved).toBe(true) // 실제로 밀려나거나 번지는 경로를 탔다
+    if (dirt === 'crumbs') expect(sum()).toBeCloseTo(before, 3) // 밀려나기만 한다 — 총량은 그대로
+  })
 })
 
 /** 제보(2026-11-27): 스팀 청소기가 어디서나 제일 좋아서 다른 도구를 쓸 이유가 없다 — 단단한 표면 전용으로 */

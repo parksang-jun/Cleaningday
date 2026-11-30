@@ -904,8 +904,17 @@ export class CleanSession {
     const t = this.type[i]
     if (this.amount[j] > 0 && this.type[j] !== t) return false
     if (!DIRT_SURFACES[DIRT_TYPES[t]].includes(this.surfaceAt(j))) return false
-    const m = Math.min(amt, this.amount[i], 1 - this.amount[j])
+    let m = Math.min(amt, this.amount[i], 1 - this.amount[j])
     if (m <= 0) return false
+    // 옮겨 간 자리에도, 떠난 자리에도 화면에 안 보이는 양(CLEAR_BELOW 밑)은 남기지 않는다 — 안 보이는데 진행률만 깎는 찌꺼기가 된다
+    // 깨끗한 칸에는 보이는 만큼을 한 번에 내려놓고,
+    if (this.amount[j] + m < CLEAR_BELOW) m = Math.min(this.amount[i], CLEAR_BELOW - this.amount[j])
+    // 떠나는 칸에 그만큼도 안 남게 되면 전부 넘긴다. 받을 자리가 모자라면 보이는 만큼은 남겨 둔다
+    const left = this.amount[i] - m
+    if (left > 0 && left < CLEAR_BELOW) {
+      m = this.amount[i] + this.amount[j] <= 1 ? this.amount[i] : this.amount[i] - CLEAR_BELOW
+      if (m <= 0) return false
+    }
     if (this.amount[j] <= 0) {
       this.type[j] = t
       this.dirtyCellsSeen++
@@ -916,12 +925,10 @@ export class CleanSession {
     }
     this.amount[j] += m
     this.amount[i] -= m
-    if (this.amount[i] < 0.02) {
-      // 거의 다 옮겨 갔다 — 남은 티끌도 넘기고, 밑에 깔린 것이 있으면 드러낸다
-      const rest = Math.min(this.amount[i], 1 - this.amount[j])
-      this.amount[j] += rest
-      this.amount[i] -= rest
-      if (this.amount[i] <= 1e-4 && this.under[i] > 0) {
+    if (this.amount[i] <= 1e-4) {
+      // 다 옮겨 갔다 — 밑에 깔린 것이 있으면 드러낸다
+      this.amount[i] = 0
+      if (this.under[i] > 0) {
         this.amount[i] = this.under[i]
         this.type[i] = this.underType[i]
         this.under[i] = 0
