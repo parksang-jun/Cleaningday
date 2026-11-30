@@ -41,8 +41,13 @@ export function premiumKitFor(level: LevelDef): { tools: ToolSpec[]; dets: Deter
   }
 }
 
-export function simulateBot(level: LevelDef, maxSec = 900, kit: { tools: ToolSpec[]; dets: DetergentSpec[] } = kitFor(level), opts: { mess?: boolean; wipe?: number } = {}): BotResult & { polish: number; messCount: number } {
-  const s = new CleanSession(level, undefined, level.seed, opts)
+export function simulateBot(
+  level: LevelDef,
+  maxSec = 900,
+  kit: { tools: ToolSpec[]; dets: DetergentSpec[] } = kitFor(level),
+  opts: { mess?: boolean; wipe?: number; /** 검사용: 봇이 다음 칸을 고르기 직전마다 세션을 보여 준다 */ observe?: (s: CleanSession) => void } = {},
+): BotResult & { polish: number; messCount: number } {
+  const s = new CleanSession(level, undefined, level.seed, { mess: opts.mess })
   if (opts.wipe) s.wipe = opts.wipe
   const { tools, dets } = kit
   const usable = tools.filter((t) => s.canUse(t))
@@ -58,6 +63,7 @@ export function simulateBot(level: LevelDef, maxSec = 900, kit: { tools: ToolSpe
   let stuck: string | undefined
   const stats = { sprays: 0, scrubSec: 0, moveSec: 0, waitSec: 0, switches: 0 }
   while (!s.passed && s.time < maxSec) {
+    opts.observe?.(s)
     const perType = new Float32Array(DIRT_TYPES.length)
     for (let i = 0; i < s.amount.length; i++) perType[s.type[i]] += s.amount[i]
     if (campaign < 0 || perType[campaign] < 0.5) {
