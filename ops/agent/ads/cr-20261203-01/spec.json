@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "kitchen",
+   "stage": 26,
+   "caption": "연말 대청소, 싱크대 물때부터",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "room",
+   "stage": 19,
+   "caption": "거울 먼지·지문도 말끔히",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "interior",
+   "stage": 87,
+   "caption": "차 매트 흙먼지는 청소기로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "living",
+   "stage": 3,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 45
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "연말 대청소, 손가락으로 먼저\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}
