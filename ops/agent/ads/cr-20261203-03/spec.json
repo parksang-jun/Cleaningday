@@ -1,0 +1,41 @@
+{
+ "lang": "en",
+ "scenes": [
+  {
+   "area": "interior",
+   "stage": 86,
+   "caption": "Dusty dashboard? Gone.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "garden",
+   "stage": 49,
+   "caption": "Hose down the muddy patio",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "bathroom",
+   "stage": 38,
+   "caption": "Sink limescale needs a descaler",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "living",
+   "stage": 1,
+   "take": 6.5,
+   "from": "end",
+   "max": 70
+  }
+ ],
+ "end": {
+  "title": "Sparkle Clean",
+  "sub": "The oddly satisfying cleaning game\nSearch \"Sparkle Clean\" on the App Store",
+  "take": 3.2
+ }
+}

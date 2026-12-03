@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "bathroom",
+   "stage": 40,
+   "caption": "욕조 곰팡이, 뭘로 지우죠?",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "garden",
+   "stage": 53,
+   "caption": "데크 진흙은 호스로 시원하게",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "exterior",
+   "stage": 74,
+   "caption": "앞유리 먼지도 물로 쓱",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "room",
+   "stage": 14,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 48
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "때마다 맞는 도구를 고르는 청소 게임\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}
