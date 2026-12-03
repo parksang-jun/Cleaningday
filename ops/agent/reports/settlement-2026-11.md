@@ -53,4 +53,4 @@
 - 기존 대기: `revenue-data-export`(AdMob CSV), `affiliate-accounts`(쿠팡 가입), `app-ads-host`(광고 인증 파일).
 
 ## 커밋·PR
-- 브랜치 `agent/2026-11-settlement`. PR 링크는 실행 요약 참고.
+- 브랜치 `agent/2026-11-settlement`, PR #46.
