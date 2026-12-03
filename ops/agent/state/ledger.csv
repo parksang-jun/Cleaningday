@@ -1,4 +1,11 @@
 month,source,type,amount,currency,due_date,received,evidence,notes
-2026-10,ALL,revenue,0,KRW,,해당 없음,"Gmail 검색(2026-10-01~11-13): AdMob·Google 결제·쿠팡 파트너스·Amazon Associates·CrazyGames·Poki·스폰서 수익 메일 0건","출시 전·제휴/광고 계정 미개설. 계약상 받을 금액 없음 → 대사 불일치 없음"
-2026-10,ALL,cost,0,KRW,,해당 없음,"Gmail 검색: 10월 사업 비용 영수증 0건",""
-2026-11,Google Play,cost(개발자 등록비 1회),25.00,USD,2026-11-12,결제 완료,"Gmail: Google Payments 구매 영수증 2026-11-12 (Developer Registration Fee, 세금 0)","11월분. 11월 정산(2026-12-03)에 확정 집계. 카드·주문번호는 적지 않음"
+2026-10,ALL,revenue,0,KRW,,해당 없음,Gmail 검색(2026-10-01~11-13): AdMob·Google 결제·쿠팡 파트너스·Amazon Associates·CrazyGames·Poki·스폰서 수익 메일 0건,출시 전·제휴/광고 계정 미개설. 계약상 받을 금액 없음 → 대사 불일치 없음
+2026-10,ALL,cost,0,KRW,,해당 없음,Gmail 검색: 10월 사업 비용 영수증 0건,
+2026-11,Google Play,cost(개발자 등록비 1회),25.00,USD,2026-11-12,결제 완료,"Gmail: Google Payments 구매 영수증 2026-11-12 (Developer Registration Fee, 세금 0)",11월 정산(2026-12-03)에서 확정. 카드·주문번호는 적지 않음
+2026-11,AdMob,revenue,,USD,,미확인·지급 보류 위험,"Gmail 검색(2026-11-01~12-03): AdMob 수익·지급 메일 0건, AdMob 보고서 CSV 없음(state/metrics 비어 있음). Google 게시자 계정 상태 메일 2026-11-28: 무효 트래픽(직접 클릭)으로 29일 광고 게재 정지",발생액 확인 불가(0 이 아니라 모름). iOS 출시 후 실제 광고가 나갔으므로 발생액이 있을 수 있음. 정지 중 무효 수익 차감 가능(메일 본문). 재개 예상 2026-12-27 전후(계산값). 결재 admob-suspension·revenue-data-export
+2026-11,쿠팡 파트너스,revenue,0,KRW,,해당 없음,Gmail 검색: 관련 메일 0건,계정 미개설(결재 affiliate-accounts 미완)
+2026-11,Amazon Associates,revenue,0,USD,,해당 없음,Gmail 검색: 관련 메일 0건,계정 미개설
+2026-11,포털(CrazyGames·Poki),revenue,0,USD,,해당 없음,Gmail 검색: 관련 메일 0건,포털 제출 기록 없음
+2026-11,스폰서,revenue,0,KRW,,해당 없음,"Gmail 검색: 입금·계약 메일 0건, pipeline.csv 계약 0건·발송 0건",받을 금액 없음 → 대사 불일치 없음
+2026-11,Apple Developer,cost(연회비),,,,미확인,Gmail 검색: Apple 영수증 메일 0건(가입은 결재 apple-developer=done 으로만 확인),금액·결제일 미확인. 영수증이 다른 메일함(Apple ID)에 있는 것으로 보임 → 금액·결제일만 알려 주시면 기록
+2026-11,기타(음성·에셋·광고 집행),cost,0,KRW,,해당 없음,"Gmail 검색: Runway 등 결제 영수증 0건(홍보 메일만), 유료 광고 집행 없음(결정 2026-11-23)",
