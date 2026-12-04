@@ -1281,6 +1281,13 @@ try {
       await pf.click('[data-testid="diag-open"]');
       const diag = await pf.locator('[data-testid="diag"]').innerText();
       assert(diag.includes('1.3') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
+      // 운영자·테스터 기기 표시: 평소엔 안 보이고, 진단 글을 5번 누르면 스위치가 나와 저장된다
+      assert(!(await pf.locator('[data-testid="diag-own"]').isVisible()), 'the "test ads only" switch is hidden from ordinary players');
+      for (let k = 0; k < 5; k++) await pf.click('[data-testid="diag"]');
+      assert(await pf.locator('[data-testid="diag-test-ads"]').isVisible(), 'five taps on the diagnostics text reveal the "test ads only" switch');
+      await pf.check('[data-testid="diag-test-ads"]');
+      await pf.waitForTimeout(900);
+      assert(JSON.parse(await pf.evaluate(() => localStorage.getItem('sparkle-clean-v1'))).settings.adTestDevice === true, 'turning the switch on is saved on the device');
       await cf.close();
     }
     assert((await pb.locator('[data-testid="invite-share"]').innerText()).includes('✓'), 'the share button shows it was claimed today');

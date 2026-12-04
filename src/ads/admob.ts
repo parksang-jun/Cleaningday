@@ -13,6 +13,7 @@ import {
 } from '@capacitor-community/admob';
 import type { AdsProvider } from './types';
 import { track } from '../analytics';
+import { getStore } from '../storage';
 
 const TEST_IDS = {
   android: {
@@ -52,9 +53,13 @@ function adIds() {
   // VITE_ADMOB_TESTING=true 면 구글 공식 테스트 단위 ID 로 바꾼다.
   // 실제 단위 ID 에 isTesting 만 켜도 이 기기가 테스트 기기로 등록돼 있지 않으면 실제 광고를 요청하고,
   // 신규 단위는 채워지지 않아 아무것도 안 뜬다. 테스트 단위 ID 는 언제나 채워진다.
+  // 이 기기를 '테스트 광고만'으로 표시해 두었으면(설정 > 문제 진단) 스토어 빌드에서도 실제 광고를 요청하지 않는다.
+  // 운영자·테스터가 자기 광고를 누르면 무효 클릭으로 계정이 정지된다(2026-11-28 29일 정지).
+  if (getStore().settings.adTestDevice) return { ...test, isTesting: true, ownDevice: true };
   const real = forced === 'true' ? null : (isIos ? REAL_IDS.ios : REAL_IDS.android);
   const d = real ?? test;
   return {
+    ownDevice: false,
     interstitial: (isIos ? env.VITE_ADMOB_IOS_INTERSTITIAL : env.VITE_ADMOB_ANDROID_INTERSTITIAL) || d.interstitial,
     rewarded: (isIos ? env.VITE_ADMOB_IOS_REWARDED : env.VITE_ADMOB_ANDROID_REWARDED) || d.rewarded,
     banner: (isIos ? env.VITE_ADMOB_IOS_BANNER : env.VITE_ADMOB_ANDROID_BANNER) || d.banner,
@@ -134,7 +139,7 @@ export class AdMobAds implements AdsProvider {
     return {
       초기화: this.initialized ? 'OK' : '실패',
       단계: this.stage,
-      테스트광고: this.ids.isTesting ? '켬' : '끔',
+      테스트광고: this.ids.ownDevice ? '켬(이 기기 전용)' : this.ids.isTesting ? '켬' : '끔',
       단위_배너: tail(this.ids.banner),
       단위_전면: tail(this.ids.interstitial),
       단위_보상형: tail(this.ids.rewarded),
