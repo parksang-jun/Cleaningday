@@ -1375,15 +1375,26 @@ try {
     for (const [area, stage] of [['living', 5], ['kitchen', 25], ['exterior', 73]]) {
       const box = await enterJa(area, stage);
       if (stage === 5) await pj.waitForTimeout(4000);
-      await pj.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
-      const t0 = await pj.evaluate(() => window.__sparkle.session().time);
-      await pj.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
-      await pj.mouse.down();
-      for (let k = 0; k <= 30; k++) { await pj.mouse.move(box.x + box.width * (0.3 + 0.3 * (k % 2)), box.y + box.height * (0.3 + (0.4 * k) / 30)); await pj.waitForTimeout(10); }
-      await pj.mouse.up();
-      await pj.waitForTimeout(300);
+      // 시계는 첫 효과(실제로 닦인 순간)부터 흐른다 — 듣는 도구를 찾을 때까지 도구 칸을 하나씩 눌러 문지른다(스토어 캡처 스크립트와 같은 방식)
+      const ids = await pj.$$eval('.toolbar [data-item]', (els) => els.map((e) => e.getAttribute('data-item')));
+      const r0 = await pj.evaluate(() => window.__sparkle.session().remaining);
+      let used = null;
+      for (const id of ids) {
+        await pj.evaluate(() => document.querySelectorAll('.modal,.toast').forEach((m) => m.remove()));
+        await pj.click(`[data-item="${id}"]`);
+        await pj.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+        await pj.mouse.down();
+        for (let k = 0; k <= 30; k++) { await pj.mouse.move(box.x + box.width * (0.3 + 0.4 * (k % 2)), box.y + box.height * (0.3 + (0.4 * k) / 30)); await pj.waitForTimeout(10); }
+        await pj.mouse.up();
+        await pj.waitForTimeout(200);
+        if (await pj.evaluate(() => window.__sparkle.session().engaged)) { used = id; break; }
+      }
       const t1 = await pj.evaluate(() => window.__sparkle.session().time);
-      assert(t1 > t0 && (await fpsOf(pj)) > 5, `ja: stage ${stage} keeps running after rubbing (game time ${t0} → ${t1}, no freeze)`);
+      await pj.waitForTimeout(500);
+      const st = await pj.evaluate(() => ({ time: window.__sparkle.session().time, remaining: window.__sparkle.session().remaining, paused: window.__sparkle.paused() }));
+      assert(used !== null && st.remaining < r0, `ja: stage ${stage} gets cleaned with one of its tools (${used ?? 'none of ' + ids.join('/')}, dirt ${r0} → ${st.remaining})`);
+      const done = (await pj.locator('[data-testid="result"]').count()) > 0; // 한 번에 다 닦여 끝났으면 시계가 서는 게 맞다
+      assert(!st.paused && (st.time > t1 || done) && (await fpsOf(pj)) > 5, `ja: stage ${stage} keeps running after cleaning starts (clock ${t1} → ${st.time}, paused ${st.paused}, finished ${done}, no freeze)`);
     }
     await enterJa('garden', 60);
     await pj.evaluate(() => window.__sparkle.clearAll());
