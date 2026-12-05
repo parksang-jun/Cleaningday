@@ -7,7 +7,7 @@ import { totalStars } from './game/gates';
 export const LEADERBOARD_ID = 'total_stars';
 
 export interface LeaderboardNative {
-  signIn(opts: { interactive: boolean }): Promise<{ signedIn: boolean }>;
+  signIn(opts: { interactive: boolean }): Promise<{ signedIn: boolean; reason?: string }>;
   submitScore(opts: { leaderboardId: string; score: number }): Promise<void>;
   show(opts: { leaderboardId: string }): Promise<void>;
 }
@@ -24,32 +24,42 @@ export interface Leaderboard {
   submit(score: number): Promise<boolean>;
   /** 순위표 화면을 연다. 로그인이 안 되거나 열 수 없으면 false */
   show(score: number): Promise<boolean>;
+  /** 마지막으로 안 된 이유 — 'web'(앱이 아님), 'not_configured'(스토어 쪽 설정 전), 그 밖에는 기기가 알려 준 문구. 잘 됐으면 '' */
+  why(): string;
 }
 
 /** native 가 null 이면(웹) 모든 호출이 false 로 끝난다 */
 export function createLeaderboard(native: LeaderboardNative | null): Leaderboard {
   let signedIn = false;
   let sent = -1;
+  let reason = native ? '' : 'web';
+  const fail = (e: unknown) => String((e as { message?: string })?.message ?? e).slice(0, 120);
 
   async function signIn(interactive: boolean): Promise<boolean> {
     if (!native) return false;
     if (signedIn) return true;
     try {
-      signedIn = (await native.signIn({ interactive })).signedIn === true;
-    } catch {
+      const r = await native.signIn({ interactive });
+      signedIn = r.signedIn === true;
+      reason = signedIn ? '' : r.reason || 'not signed in';
+    } catch (e) {
       signedIn = false;
+      reason = fail(e);
     }
     return signedIn;
   }
 
   async function submit(score: number): Promise<boolean> {
-    if (!native || !signedIn) return false;
+    if (!native) return false;
     if (!Number.isFinite(score) || score <= sent) return false;
+    // 앱을 켠 뒤에 로그인한 경우에도 점수가 올라가도록, 로그인 전이면 조용히 한 번 더 확인한다(창은 띄우지 않는다)
+    if (!signedIn && !(await signIn(false))) return false;
     try {
       await native.submitScore({ leaderboardId: LEADERBOARD_ID, score });
       sent = score;
       return true;
-    } catch {
+    } catch (e) {
+      reason = fail(e);
       return false;
     }
   }
@@ -67,10 +77,12 @@ export function createLeaderboard(native: LeaderboardNative | null): Leaderboard
       try {
         await native!.show({ leaderboardId: LEADERBOARD_ID });
         return true;
-      } catch {
+      } catch (e) {
+        reason = fail(e);
         return false;
       }
     },
+    why: () => reason,
   };
 }
 

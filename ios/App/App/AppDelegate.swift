@@ -68,38 +68,67 @@ public class LeaderboardPlugin: CAPPlugin, CAPBridgedPlugin, GKGameCenterControl
     /// Game Center 가 넘겨준 로그인 화면. 조용한 로그인(interactive=false)에서는 띄우지 않고 보관만 한다.
     private var pendingLogin: UIViewController?
     private var handlerInstalled = false
+    /// 로그인 화면을 띄워 놓고 결과를 기다리는 호출 — 로그인이 끝나면(성공·취소) 핸들러가 다시 불려 여기에 답한다
+    private var waiting: CAPPluginCall?
+    /// Game Center 가 마지막으로 알려 준 오류 (설정 > 문제 진단에 보인다)
+    private var lastError = ""
+
+    private func answer(_ call: CAPPluginCall) {
+        let ok = GKLocalPlayer.local.isAuthenticated
+        call.resolve(["signedIn": ok, "reason": ok ? "" : (lastError.isEmpty ? "not signed in" : lastError)])
+    }
+
+    /// 로그인 화면을 띄우고, 끝날 때까지 이 호출을 붙잡아 둔다
+    private func presentLogin(_ login: UIViewController, for call: CAPPluginCall) -> Bool {
+        guard let host = bridge?.viewController else { return false }
+        if let old = waiting {
+            waiting = nil
+            answer(old)
+        }
+        waiting = call
+        host.present(login, animated: true)
+        return true
+    }
 
     @objc func signIn(_ call: CAPPluginCall) {
         let interactive = call.getBool("interactive") ?? false
         DispatchQueue.main.async {
             let player = GKLocalPlayer.local
             if player.isAuthenticated {
-                call.resolve(["signedIn": true])
+                self.answer(call)
                 return
             }
             if self.handlerInstalled {
-                // 핸들러는 한 번만 설치할 수 있다. 보관해 둔 로그인 화면이 있으면 사용자가 요청했을 때 띄운다.
-                if interactive, let login = self.pendingLogin, let host = self.bridge?.viewController {
+                // 핸들러는 한 번만 설치한다. 보관해 둔 로그인 화면이 있으면 사용자가 요청했을 때 띄우고 결과를 기다린다.
+                if interactive, let login = self.pendingLogin {
                     self.pendingLogin = nil
-                    host.present(login, animated: true)
+                    if self.presentLogin(login, for: call) { return }
                 }
-                call.resolve(["signedIn": false])
+                self.answer(call)
                 return
             }
             self.handlerInstalled = true
             var answered = false
-            player.authenticateHandler = { [weak self] login, _ in
+            player.authenticateHandler = { [weak self] login, error in
                 DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.lastError = error?.localizedDescription ?? ""
                     if let login = login {
-                        if interactive, !answered, let host = self?.bridge?.viewController {
-                            host.present(login, animated: true)
-                        } else {
-                            self?.pendingLogin = login
+                        if interactive, !answered {
+                            answered = true
+                            if self.presentLogin(login, for: call) { return }
+                            self.answer(call)
+                            return
                         }
+                        self.pendingLogin = login
+                    } else if let held = self.waiting {
+                        // 로그인 화면이 닫혔다(성공 또는 취소)
+                        self.waiting = nil
+                        self.answer(held)
                     }
                     if !answered {
                         answered = true
-                        call.resolve(["signedIn": GKLocalPlayer.local.isAuthenticated])
+                        self.answer(call)
                     }
                 }
             }

@@ -190,8 +190,67 @@ function bindInviteCard() {
   app.querySelector('[data-act="invite-code"]')?.addEventListener('click', openInviteCode);
 }
 
-/** 마지막 공유 실패 이유 — 진단 화면에서 본다 */
+/** 마지막 공유·랭킹 실패 이유 — 진단 화면에서 본다 */
 let lastShareError = '';
+let lastRankError = '';
+
+/** 글 복사 — 클립보드 API 가 막힌 웹뷰에서는 옛 방식(execCommand)으로 한 번 더 해 본다 */
+async function copyText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) return await navigator.clipboard.writeText(text);
+  } catch {
+    /* 아래 방식으로 다시 */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('copy blocked');
+}
+
+/** 공유 보너스를 준다 (하루 1회) */
+function grantShare(via: string) {
+  const got = claimShare(getStore());
+  persist();
+  track('invite_share', { coins: got, via });
+  if (got > 0) {
+    sfx.buy();
+    toast(esc(t('inviteShared', { c: got })), 'good');
+  }
+  if (document.querySelector('.home')) renderHome();
+}
+
+/**
+ * 공유 창이 끝내 열리지 않을 때 쓰는 앱 안 화면 — 추천 글을 보여 주고 복사하게 한다.
+ * (12-06 제보: 공유가 안 됨. 기기의 공유 창에 기대지 않는 길을 하나 둔다.)
+ */
+function openShareSheet(text: string) {
+  const full = `${text} ${SHARE_URL}`;
+  modal(
+    `<h2>${esc(t('inviteTitle'))}</h2>
+    <p class="muted small">${esc(t('inviteManual'))}</p>
+    <pre class="diag" data-testid="share-text">${esc(full)}</pre>
+    <div class="btn-row"><button class="btn btn--primary" data-act="copy" data-testid="share-copy">${t('diagCopy')}</button><button class="btn" data-act="close">${t('close')}</button></div>`,
+    (root, close) => {
+      root.querySelector('[data-act="close"]')!.addEventListener('click', close);
+      root.querySelector('[data-act="copy"]')!.addEventListener('click', () => {
+        void copyText(full).then(
+          () => {
+            close();
+            toast(esc(t('inviteCopied')));
+            grantShare('sheet');
+          },
+          () => toast(esc(t('inviteSelect')), 'warn'), // 복사도 막힌 기기: 글을 길게 눌러 직접 복사
+        );
+      });
+    },
+  );
+}
 
 /** 공유 창을 연다 (share.ts): 앱 공유 창 → 브라우저 공유 → 글 복사 순으로 시도한다 */
 async function openShare(text: string): Promise<ShareOutcome> {
@@ -203,8 +262,8 @@ async function openShare(text: string): Promise<ShareOutcome> {
     };
   }
   const web = typeof navigator.share === 'function' ? (d: { text: string; url: string }) => navigator.share(d) : null;
-  const copy = navigator.clipboard?.writeText ? (tx: string) => navigator.clipboard.writeText(tx) : null;
-  return shareWith({ native, web, copy }, text, SHARE_URL);
+  // 복사는 여기서 하지 않는다 — 공유 창이 안 열리면 앱 안 화면(openShareSheet)에서 글을 보여 주고 복사하게 한다
+  return shareWith({ native, web, copy: null }, text, SHARE_URL);
 }
 
 let sharing = false;
@@ -216,25 +275,18 @@ async function shareGame() {
     const code = myInviteCode(st);
     persist();
     track('invite_share_open', {});
-    const res = await openShare(t('inviteMessage', { code, f: INVITE_COINS }));
+    const text = t('inviteMessage', { code, f: INVITE_COINS });
+    const res = await openShare(text);
     if (!res.ok) {
       if (res.reason === 'failed') {
         lastShareError = res.error;
         track('invite_share_error', { message: res.error.slice(0, 120) });
-        toast(esc(t('inviteFailed')), 'warn');
+        openShareSheet(text);
       }
       return;
     }
     lastShareError = '';
-    if (res.via === 'copy') toast(esc(t('inviteCopied')));
-    const got = claimShare(getStore());
-    persist();
-    track('invite_share', { coins: got, via: res.via });
-    if (got > 0) {
-      sfx.buy();
-      toast(esc(t('inviteShared', { c: got })), 'good');
-    }
-    if (document.querySelector('.home')) renderHome();
+    grantShare(res.via);
   } finally {
     sharing = false;
   }
@@ -246,6 +298,7 @@ function openDiagnostics() {
     앱: `${Capacitor.getPlatform()} · ${__APP_VERSION__}`,
     ...ads.debug(),
     공유오류: lastShareError || '-',
+    랭킹오류: lastRankError || '-',
   };
   const text = Object.entries(rows).map(([k, v]) => `${k}: ${v}`).join('\n');
   modal(
@@ -299,7 +352,8 @@ async function openRanking() {
   track('rank_open', {});
   const lb = await leaderboard();
   const ok = await lb.show(rankScore(getStore().progress.stars));
-  if (!ok) toast(t('rankUnavailable'), 'warn');
+  lastRankError = ok ? '' : lb.why();
+  if (!ok) toast(esc(t(lb.why() === 'not_configured' ? 'rankSoon' : 'rankUnavailable')), 'warn');
 }
 
 /** 클리어 뒤·앱 시작 때 현재 별 총합을 순위표에 올린다 (실패해도 조용히 넘어간다) */

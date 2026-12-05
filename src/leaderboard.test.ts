@@ -34,6 +34,27 @@ describe('랭킹 연동', () => {
     expect(n.submitScore).toHaveBeenCalledWith({ leaderboardId: LEADERBOARD_ID, score: 12 });
   });
 
+  it('제보(12-06) 재현: 앱을 켠 뒤에 로그인해도 다음 클리어 때 점수가 올라간다', async () => {
+    let logged = false;
+    const n = fake({ signIn: vi.fn(async () => ({ signedIn: logged })) });
+    const lb = createLeaderboard(n);
+    expect(await lb.start(5)).toBe(false); // 켤 때는 로그인 전
+    logged = true; // 그 뒤 Game Center 에 로그인
+    expect(await lb.submit(8)).toBe(true);
+    expect(n.submitScore).toHaveBeenCalledWith({ leaderboardId: LEADERBOARD_ID, score: 8 });
+  });
+
+  it('안 된 이유를 남긴다 (설정 전 · 로그인 안 됨 · 웹)', async () => {
+    expect(createLeaderboard(null).why()).toBe('web');
+    const n = fake({ signIn: vi.fn(async () => ({ signedIn: false, reason: 'not_configured' })) });
+    const lb = createLeaderboard(n);
+    expect(await lb.show(3)).toBe(false);
+    expect(lb.why()).toBe('not_configured');
+    const ok = createLeaderboard(fake());
+    await ok.show(3);
+    expect(ok.why()).toBe('');
+  });
+
   it('로그인되지 않았으면 점수를 보내지 않는다', async () => {
     const n = fake({ signIn: vi.fn(async () => ({ signedIn: false })) });
     const lb = createLeaderboard(n);

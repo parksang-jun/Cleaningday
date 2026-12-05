@@ -37,7 +37,7 @@ public class LeaderboardPlugin extends Plugin {
     @PluginMethod
     public void signIn(PluginCall call) {
         if (!ready) {
-            answer(call, false);
+            answer(call, false, "not_configured");
             return;
         }
         final boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
@@ -47,10 +47,16 @@ public class LeaderboardPlugin extends Plugin {
             .addOnCompleteListener(task -> {
                 boolean ok = task.isSuccessful() && task.getResult().isAuthenticated();
                 if (ok || !interactive) {
-                    answer(call, ok);
+                    answer(call, ok, ok ? "" : "not signed in");
                     return;
                 }
-                client.signIn().addOnCompleteListener(t -> answer(call, t.isSuccessful() && t.getResult().isAuthenticated()));
+                client
+                    .signIn()
+                    .addOnCompleteListener(t -> {
+                        boolean signed = t.isSuccessful() && t.getResult().isAuthenticated();
+                        String why = signed ? "" : (t.getException() != null ? String.valueOf(t.getException().getMessage()) : "sign-in canceled");
+                        answer(call, signed, why);
+                    });
             });
     }
 
@@ -89,9 +95,10 @@ public class LeaderboardPlugin extends Plugin {
             .addOnFailureListener(e -> call.reject(e.getMessage()));
     }
 
-    private void answer(PluginCall call, boolean signedIn) {
+    private void answer(PluginCall call, boolean signedIn, String reason) {
         JSObject ret = new JSObject();
         ret.put("signedIn", signedIn);
+        ret.put("reason", reason);
         call.resolve(ret);
     }
 }

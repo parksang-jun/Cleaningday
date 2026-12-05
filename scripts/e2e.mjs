@@ -1273,9 +1273,12 @@ try {
       await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
       const before = await pf.evaluate(() => window.__sparkle.coins());
       await pf.click('[data-testid="invite-share"]');
-      await pf.waitForSelector('.toast');
-      assert((await pf.locator('.toast').first().innerText()).toLowerCase().includes('sharing'), 'a failed share shows a message instead of doing nothing');
-      assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'a failed share pays nothing');
+      await pf.waitForSelector('[data-testid="share-text"]');
+      assert((await pf.locator('[data-testid="share-text"]').innerText()).includes('http'), 'when the system share sheet cannot open, an in-app sheet shows the invite message');
+      assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'nothing is paid until the message is copied');
+      await pf.click('[data-testid="share-copy"]');
+      await pf.waitForTimeout(300);
+      assert((await pf.evaluate(() => window.__sparkle.coins())) === before + 50, 'copying from the in-app sheet pays the share bonus (clipboard API blocked → legacy copy)');
       await pf.evaluate(() => document.querySelectorAll('.toast').forEach((m) => m.remove()));
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
