@@ -116,6 +116,13 @@ process.on('uncaughtException', (e) => {
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
 const browser = await chromium.launch();
+// 판 입장료(30코인)는 기본으로 끄고 돈다 — 판을 수백 번 여는 검사가 코인 때문에 멈추지 않게. 입장료 자체는 아래 전용 블록에서 켜고 검사한다.
+const rawNewContext = browser.newContext.bind(browser);
+browser.newContext = async (opts) => {
+  const c = await rawNewContext(opts);
+  await c.addInitScript(() => { try { localStorage.setItem('sparkle.e2e.freeEntry', '1'); } catch {} });
+  return c;
+};
 // GPU 없는 CI 러너는 3배 해상도 캔버스를 소프트웨어로 그리느라 프레임이 크게 떨어진다 → 타이밍 검사가 흔들림.
 // CI 에서는 1배 해상도로 돌린다(검사 내용은 같음). 로컬 기본은 실제 기기 배율 그대로.
 const DSF = process.env.E2E_DSF ? Number(process.env.E2E_DSF) : process.env.CI ? 1 : undefined;
@@ -206,9 +213,9 @@ const ctx = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: fals
   await p0.waitForSelector('[data-testid="intro"]');
   await begin();
   await win();
-  assert((await p0.evaluate(() => window.__sparkle.streak())) === 2 && (await p0.locator('[data-testid="bonus-streak"]').count()) === 1, 'second clear in a row shows the +10% streak bonus');
+  assert((await p0.evaluate(() => window.__sparkle.streak())) === 2 && (await p0.locator('[data-testid="bonus-streak"]').count()) === 0, 'second clear in a row still counts the streak, with no coin bonus line (flat star reward since 2026-12-06)');
   const gained = (await p0.evaluate(() => window.__sparkle.coins())) - coins1;
-  assert(gained === Math.round(50 * 1.1), `streak bonus is paid: 50 x 1.1 = ${gained} coins`);
+  assert(gained === 30, `a 3-star clear pays exactly 30 coins whatever the streak (got ${gained})`);
   await p0.screenshot({ path: resolve(shots, '00d-result-streak.png') });
   await p0.click('[data-testid="to-menu"]');
   await p0.waitForSelector('[data-testid="stage-5"]', { timeout: 20000 });
@@ -223,11 +230,11 @@ const ctx = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: fals
   await p0.waitForSelector('[data-testid="stage-12"]');
   assert((await p0.evaluate(() => window.__sparkle.streak())) === 0, 'giving up after a fail ends the streak');
   await startStage(12);
-  assert((await p0.locator('[data-testid="intro-challenge"]').innerText()).includes('2'), 'boss stage intro says it pays double');
+  assert(!/[×x]\s*2|double/i.test(await p0.locator('[data-testid="intro-challenge"]').innerText()), 'boss stage intro no longer promises double coins');
   await begin();
   const coins2 = await p0.evaluate(() => window.__sparkle.coins());
   await win();
-  assert((await p0.locator('[data-testid="bonus-challenge"]').count()) === 1 && (await p0.evaluate(() => window.__sparkle.coins())) - coins2 === 100, 'boss stage pays double coins (50 x 2)');
+  assert((await p0.locator('[data-testid="bonus-challenge"]').count()) === 0 && (await p0.evaluate(() => window.__sparkle.coins())) - coins2 === 30, 'boss stage pays the same flat star reward (3 stars = 30)');
   await ctx0.close();
 }
 await ctx.addInitScript(() => { try { localStorage.setItem('sc_real_products', '1'); localStorage.setItem('sc_sample_sponsors', '1'); localStorage.setItem('sc_host', '1'); localStorage.setItem('sc_mall', '1'); } catch {} });
@@ -1257,7 +1264,7 @@ try {
     await pb.screenshot({ path: resolve(shots, 'invite-home.png') });
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 50, 'sharing pays +50 coins');
+    assert((await coins()) === c0 + 20, 'sharing pays +20 coins');
     // 공유가 실패하면 아무 반응 없이 끝나지 않고 안내가 뜬다 (다음 날로 넘겨 다시 누를 수 있게 한 뒤, 모든 공유 수단을 막는다)
     {
       const cf = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: false });
@@ -1278,7 +1285,7 @@ try {
       assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'nothing is paid until the message is copied');
       await pf.click('[data-testid="share-copy"]');
       await pf.waitForTimeout(300);
-      assert((await pf.evaluate(() => window.__sparkle.coins())) === before + 50, 'copying from the in-app sheet pays the share bonus (clipboard API blocked → legacy copy)');
+      assert((await pf.evaluate(() => window.__sparkle.coins())) === before + 20, 'copying from the in-app sheet pays the share bonus (clipboard API blocked → legacy copy)');
       await pf.evaluate(() => document.querySelectorAll('.toast').forEach((m) => m.remove()));
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
@@ -1286,25 +1293,25 @@ try {
       assert(diag.includes('1.3') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
       await cf.close();
     }
-    assert((await pb.locator('[data-testid="invite-share"]').innerText()).includes('✓'), 'the share button shows it was claimed today');
+    assert((await pb.locator('[data-testid="invite-share"]').innerText()).includes('+20'), 'the share button keeps offering +20');
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 50, 'a second share on the same day pays nothing');
+    assert((await coins()) === c0 + 40, 'a second share on the same day pays again (no daily limit)');
     await pb.click('[data-testid="invite-code"]');
     await pb.waitForSelector('[data-testid="invite-input"]');
     const mine = await pb.locator('[data-testid="invite-mine"]').innerText();
     await pb.fill('[data-testid="invite-input"]', 'ABC');
     await pb.click('[data-testid="invite-ok"]');
-    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).length > 0 && (await coins()) === c0 + 50, 'a wrong code is rejected with a message');
+    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).length > 0 && (await coins()) === c0 + 40, 'a wrong code is rejected with a message');
     await pb.fill('[data-testid="invite-input"]', mine);
     await pb.click('[data-testid="invite-ok"]');
-    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).includes('own') && (await coins()) === c0 + 50, 'my own code is rejected');
+    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).includes('own') && (await coins()) === c0 + 40, 'my own code is rejected');
     let friend = mine;
     while (friend === mine) friend = await pb.evaluate(() => window.__sparkle.inviteCode());
     await pb.fill('[data-testid="invite-input"]', friend.toLowerCase());
     await pb.click('[data-testid="invite-ok"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 150, 'a friend code pays +100 coins');
+    assert((await coins()) === c0 + 140, 'a friend code pays +100 coins');
     assert((await pb.locator('[data-testid="invite-code"]').count()) === 0, 'the code entry disappears once used');
 
     const barOf = () => pb.$$eval('.toolbar [data-item]', (els) => els.map((e) => e.getAttribute('data-item')));
@@ -1349,6 +1356,53 @@ try {
     assert((await coins()) === c3 - 60, '3-star retry costs 60 coins');
     assert((await pb.evaluate(() => window.__sparkle.level())) === 31, '3-star retry restarts the same stage');
     assert((await barOf()).length > barBefore, `3-star retry adds rented pro gear to the toolbar (${barBefore} → ${(await barOf()).length})`);
+    await cb.close();
+  }
+
+  // 판 입장료 30코인 · 별 보상(별×10) · 코인이 모자랄 때 친구 추천으로 채우기 (운영자 결정 2026-12-06)
+  {
+    const cb = await rawNewContext({ ...phone, locale: 'en-US', hasTouch: false }); // 입장료가 켜진 상태
+    const pb = await cb.newPage();
+    pb.on('pageerror', (e) => errors.push(String(e)));
+    await pb.addInitScript(() => { navigator.share = async () => {}; });
+    await pb.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await pb.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.setUnlocked(31, 3); window.__sparkle.setCoins(10); });
+    await pb.waitForTimeout(500);
+    await pb.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    const coins = () => pb.evaluate(() => window.__sparkle.coins());
+    await pb.click('[data-testid="play"]');
+    await pb.waitForSelector('[data-testid="intro"]');
+    assert((await pb.locator('[data-testid="start"]').innerText()).includes('30'), 'the start button shows the 30-coin entry fee');
+    assert((await pb.locator('[data-testid="intro-fee"]').count()) === 1, 'the intro explains the fee and the 3-star refund');
+    await pb.click('[data-testid="start"]');
+    await pb.waitForSelector('[data-testid="need-coins"]');
+    assert((await coins()) === 10 && (await pb.locator('[data-testid="intro"]').count()) === 1, 'with too few coins the stage does not start and nothing is charged');
+    await pb.screenshot({ path: resolve(shots, 'entry-need-coins.png') });
+    await pb.click('[data-testid="need-share"]');
+    await pb.waitForTimeout(400);
+    assert((await coins()) === 30, 'sharing from the not-enough-coins screen pays +20');
+    assert((await pb.locator('[data-testid="need-coins"]').count()) === 0, 'the screen closes once there are enough coins');
+    await pb.click('[data-testid="start"]');
+    await pb.waitForSelector('[data-testid="canvas"]');
+    assert((await coins()) === 0, 'starting a stage costs 30 coins');
+    await pb.evaluate(() => { document.querySelectorAll('.modal,.toast').forEach((m) => m.remove()); window.__sparkle.holdPressure(true); });
+    // 목표시간을 넘겨 끝내면 별 2개 → 20코인
+    await pb.evaluate(() => { const k = window.__sparkle; k.session().time = k.timing().parSec + 1; k.clearAll(); });
+    await pb.waitForSelector('[data-testid="result"]');
+    await pb.waitForTimeout(300);
+    assert((await coins()) === 20, `two stars pay 20 coins (have ${await coins()})`);
+    assert((await pb.locator('[data-testid="bonus-challenge"], [data-testid="bonus-streak"], [data-testid="bonus-combo"]').count()) === 0, 'no multiplier or streak bonus lines are shown under the flat star reward');
+    await pb.screenshot({ path: resolve(shots, 'entry-result.png') });
+    // 연습 판(1~4)은 무료
+    await pb.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    const before = await coins();
+    await pb.click('[data-testid^="area-"]');
+    await pb.click('[data-testid="stage-2"]');
+    await pb.waitForSelector('[data-testid="intro"]');
+    assert((await pb.locator('[data-testid="intro-fee"]').count()) === 0 && !(await pb.locator('[data-testid="start"]').innerText()).includes('30'), 'practice stages show no fee');
+    await pb.click('[data-testid="start"]');
+    await pb.waitForSelector('[data-testid="canvas"]');
+    assert((await coins()) === before, 'practice stages are free');
     await cb.close();
   }
 

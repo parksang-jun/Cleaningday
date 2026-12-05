@@ -14,7 +14,7 @@ import { BLOT_DIRT, findMix, MIXES, mixParts } from './game/catalog';
 import { pickHint, pickHints, type HintItems, type HintPick } from './game/hints';
 import { mulberry32 } from './game/rng';
 import { splitNewItems } from './game/newItems';
-import { FEVER_BOOST, feverMeter, rewardFor, stepFever, streakBonus, type FeverState, type Reward } from './game/reward';
+import { FEVER_BOOST, feverMeter, stepFever, streakBonus, type FeverState, type Reward } from './game/reward';
 import { cautionTipFor, tipForCombo, tipForItems, tipsFor, type CleaningTip } from './game/tips';
 import { performanceRatios, REFERENCE_REMOVAL, type SponsorProduct } from './game/sponsor';
 import { closeHost, hostAvatarSmall, hostOpen, showHost, type PitchContext, type Placement } from './host';
@@ -35,7 +35,8 @@ import { applyUpgrade, buyUpgrade, upgradeCost, upgradeGain, upgradeLevel } from
 import { allAreas, areaGate, areaOf, starsShort, totalStars } from './game/gates';
 import { leaderboard, rankScore } from './leaderboard';
 import { shareWith, type ShareOutcome, type ShareWays } from './share';
-import { claimShare, INVITE_COINS, myInviteCode, newInviteCode, redeemInvite, SHARE_COINS, shareClaimedToday } from './invite';
+import { claimShare, INVITE_COINS, myInviteCode, newInviteCode, redeemInvite, SHARE_COINS } from './invite';
+import { entryFee, payEntry, stageReward } from './stageFee';
 import { canOfferSkip, RENT_COINS, SKIP_COINS, skipStage, spend, STAR_RETRY_COINS } from './coinUse';
 import { COMEBACK_COINS, ATTENDANCE, attendanceIndex, attendanceReward, CHEST_COINS, chestReady, claimChest, claimMission, MISSION_COINS, missionDone, missionProgress, MISSIONS, missions, recordClear, recordVisit, type MissionId } from './retention';
 import { cancelComebackNotifications, notifySupported, refreshComebackNotifications } from './notify';
@@ -57,6 +58,8 @@ const GUIDED_UNTIL = 3;
 let pendingTrials: string[] = [];
 /** 코인으로 빌린 장비 — 바로 다음 한 판에만 쓰이고, 쓰이든 안 쓰이든 그 판에서 끝난다 */
 let pendingRental: string[] = [];
+/** 입장료를 이미 낸 것으로 치는 판 (장비 대여·별 3개 재도전) — 그 판의 시작 화면에서 한 번 쓰고 지운다 */
+let entryPaidFor: number | null = null;
 
 function guided(level: LevelDef): boolean {
   return level.id <= GUIDED_UNTIL;
@@ -175,13 +178,12 @@ const SHARE_URL: string = import.meta.env.VITE_SHARE_URL || 'https://parksang-ju
 
 function inviteCardHtml(): string {
   const st = getStore();
-  const done = shareClaimedToday(st);
   return `
     <section class="invite" data-testid="invite">
       <span class="invite__icon">📣</span>
       <span class="invite__body"><b>${esc(t('inviteTitle'))}</b><span class="small muted">${esc(t('inviteDesc', { c: SHARE_COINS, f: INVITE_COINS }))}</span>
         ${st.invite?.redeemed ? '' : `<button class="link-btn small" data-act="invite-code" data-testid="invite-code">${esc(t('inviteEnter'))} ›</button>`}</span>
-      <button class="btn btn--sm btn--primary" data-act="invite-share" data-testid="invite-share">${done ? `✓ ${esc(t('inviteShareAgain'))}` : `${esc(t('inviteShare'))} +${SHARE_COINS}`}</button>
+      <button class="btn btn--sm btn--primary" data-act="invite-share" data-testid="invite-share">${esc(t('inviteShare'))} +${SHARE_COINS}</button>
     </section>`;
 }
 
@@ -213,7 +215,29 @@ async function copyText(text: string): Promise<void> {
   if (!ok) throw new Error('copy blocked');
 }
 
-/** 공유 보너스를 준다 (하루 1회) */
+/** 판을 시작할 코인이 모자랄 때 — 얼마가 모자란지 보여 주고 친구 추천으로 바로 채울 수 있게 한다 */
+function openNeedCoins(fee: number, onChange: () => void) {
+  track('entry_blocked', { coins: getStore().coins, fee });
+  modal(
+    `<h2>${esc(t('needCoinsTitle'))}</h2>
+    <p data-testid="need-coins">${esc(t('needCoinsBody', { c: fee }))} 🪙 <b data-el="have">${getStore().coins}</b> / ${fee}</p>
+    <p class="muted small">${esc(t('needCoinsHow', { s: SHARE_COINS }))}</p>
+    <button class="btn btn--primary btn--block" data-act="share" data-testid="need-share">📣 ${esc(t('inviteShare'))} +${SHARE_COINS}</button>
+    <button class="btn btn--block" data-act="close" data-testid="need-close">${t('close')}</button>`,
+    (root, close) => {
+      root.querySelector('[data-act="close"]')!.addEventListener('click', close);
+      root.querySelector('[data-act="share"]')!.addEventListener('click', async () => {
+        await shareGame();
+        const have = root.querySelector('[data-el="have"]');
+        if (have) have.textContent = String(getStore().coins);
+        onChange();
+        if (getStore().coins >= fee) close();
+      });
+    },
+  );
+}
+
+/** 공유 보너스를 준다 (공유할 때마다) */
 function grantShare(via: string) {
   const got = claimShare(getStore());
   persist();
@@ -223,6 +247,7 @@ function grantShare(via: string) {
     toast(esc(t('inviteShared', { c: got })), 'good');
   }
   if (document.querySelector('.home')) renderHome();
+  document.querySelectorAll('[data-el="intro-coins"], [data-el="have"]').forEach((el) => (el.textContent = String(getStore().coins)));
 }
 
 /**
@@ -1276,6 +1301,9 @@ function startLevel(id: number) {
   const tier = tierFor(id);
   const showRule = tier.fromId === id && tier.id > 1 && !st.progress.stars[id];
   const showTail = showRule && tier.tailRate !== undefined && (tierFor(id - 1).tailRate === undefined);
+  // 입장료 — 장비 대여·별 3개 재도전으로 다시 시작한 판은 그 값에 들어 있다
+  const fee = entryPaidFor === id ? 0 : entryFee(id);
+  entryPaidFor = null;
   const kitIcons = [...game.kit]
     .map((kid) => findItem(kid, items))
     .filter((e): e is ItemEntry => Boolean(e))
@@ -1306,12 +1334,25 @@ function startLevel(id: number) {
       <div class="kit"><span class="small muted">${guided(level) ? t('kitNote') : t('kitNoteFind')}</span><div class="kit__row">${kitIcons}</div></div>
       ${mixAvailable ? `<p class="intro__rule" data-testid="intro-mix">🧪 ${esc(t('mixHint'))}</p>` : ''}
       ${introTip ? `<div class="intro__tip" data-testid="intro-tip"><span class="small muted">${t('tipToday')}</span>${tipHtml(introTip, true)}</div>` : ''}
-      <button class="btn btn--primary btn--block" data-act="ok" data-testid="start">${t('start')}</button>
+      ${fee > 0 ? `<p class="intro__fee small muted" data-testid="intro-fee">${esc(t('entryNote', { c: fee, s: stageReward(3) }))} · 🪙 <b data-el="intro-coins">${getStore().coins}</b></p>` : ''}
+      <button class="btn btn--primary btn--block" data-act="ok" data-testid="start">${fee > 0 ? esc(t('startFee', { c: fee })) : t('start')}</button>
     </div>`,
     (root, close) => {
       root.parentElement!.dataset.dismiss = 'no';
       bindTipLinks(root);
       root.querySelector('[data-act="ok"]')!.addEventListener('click', () => {
+        // 입장료: 모자라면 판을 시작하지 않고 코인을 얻는 길을 안내한다
+        if (fee > 0) {
+          if (!payEntry(getStore(), id)) {
+            openNeedCoins(fee, () => {
+              const el = root.querySelector('[data-el="intro-coins"]');
+              if (el) el.textContent = String(getStore().coins);
+            });
+            return;
+          }
+          persist();
+          track('entry_fee', { level: id, coins: fee });
+        }
         close();
         unlockAudio();
         sfx.start();
@@ -2200,8 +2241,11 @@ function finishLevel() {
   const prevBest = st.progress.bestTime[id];
   const streak = (st.progress.winStreak ?? 0) + 1;
   st.progress.winStreak = streak;
-  const reward = rewardFor(result.coins, { challenge: g.level.challenge, streak, maxCombo: g.maxCombo, tier: g.level.tier });
+  // 운영자 결정(2026-12-06): 보상은 별 하나에 10코인뿐 — 단계 배수·고비 판 배수·연승·콤보·광택 보너스는 코인에 더하지 않는다
+  //  (rewardFor·scoreSession 의 옛 계산은 남겨 두었다. 되돌릴 때는 이 세 줄을 예전처럼 rewardFor(result.coins, …) 로 바꾼다)
+  const reward: Reward = { total: stageReward(result.stars), challengeMul: 1, streakPct: 0, comboCoins: 0 };
   result.coins = reward.total;
+  result.polishBonus = 0;
   const extra: ResultExtra = { reward, streak, maxCombo: g.maxCombo, record: prevBest !== undefined && result.timeSec < prevBest, challenge: g.level.challenge };
   // 관리자 테스트 플레이로 연 판(진행보다 앞)은 진행 저장을 건드리지 않는다
   if (id <= st.progress.unlocked) {
@@ -2348,6 +2392,7 @@ function failLevel(reason: 'time' | 'ruined' = 'time') {
         sfx.buy();
         track('coin_rent', { level: g.level.id, item: failGear.spec.id, coins: RENT_COINS });
         pendingRental = [failGear.spec.id];
+        entryPaidFor = g.level.id;
         close();
         breakStreak();
         const id = g.level.id;
@@ -2557,7 +2602,7 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
   // 보너스 내역: 고비 판 · 연승 · 콤보 · 새 기록
   const bonusLines = extra
     ? [
-        extra.challenge ? `<li data-testid="bonus-challenge">${extra.challenge === 'boss' ? '👑' : '🔥'} ${esc(t('bonusChallenge', { name: t(`challenge_${extra.challenge}`), x: extra.reward.challengeMul }))}</li>` : '',
+        extra.challenge && extra.reward.challengeMul !== 1 ? `<li data-testid="bonus-challenge">${extra.challenge === 'boss' ? '👑' : '🔥'} ${esc(t('bonusChallenge', { name: t(`challenge_${extra.challenge}`), x: extra.reward.challengeMul }))}</li>` : '',
         extra.reward.streakPct > 0 ? `<li data-testid="bonus-streak">🔥 ${esc(t('bonusStreak', { n: extra.streak, p: Math.round(extra.reward.streakPct * 100) }))}</li>` : '',
         extra.reward.comboCoins > 0 ? `<li data-testid="bonus-combo">⚡ ${esc(t('bonusCombo', { n: extra.maxCombo, c: extra.reward.comboCoins }))}</li>` : '',
       ].filter(Boolean)
@@ -2583,7 +2628,7 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
   const found = discoveries.length
     ? `<div class="result__found"><b>${t('discoveries')}</b>${discoveries.map((d) => `<span class="recipe">${dirtSwatch(d.dirt)}${esc(t(`dirt_${d.dirt}`))} = ${esc(d.cleaner ? `${familyName(d.cleaner)} + ${familyName(d.tool)}` : familyName(d.tool))}</span>`).join('')}</div>`
     : '';
-  const polish = r.polish > 0 ? `<p class="result__polish" data-testid="polish">${esc(t('polishLine', { pct: Math.round(r.polish * 100), c: r.polishBonus }))}</p>` : '';
+  const polish = r.polish > 0 ? `<p class="result__polish" data-testid="polish">${esc(t(r.polishBonus > 0 ? 'polishLine' : 'polishLineNoCoins', { pct: Math.round(r.polish * 100), c: r.polishBonus }))}</p>` : '';
   const foundTips = [...new Set(discoveries.map((d) => tipForFamilies(d.dirt, d.tool, d.cleaner, mainSurfaceOf(d.dirt) as SurfaceType)).filter((x): x is CleaningTip => Boolean(x)))];
   const tipsBlock = foundTips.length ? `<div class="result__tips" data-testid="result-tips"><b>${t('tipMatched')}</b>${foundTips.map((tp) => tipHtml(tp, true)).join('')}</div>` : '';
   const pick = resultSponsor(game, mainDirt);
@@ -2656,6 +2701,7 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
         sfx.buy();
         track('coin_star_retry', { level: level.id, stars: r.stars, coins: STAR_RETRY_COINS });
         pendingRental = rentableGear();
+        entryPaidFor = level.id;
         void after(() => startLevel(level.id));
       });
       root.querySelector('[data-act="menu"]')!.addEventListener('click', () => after(() => renderArea(level.area)));

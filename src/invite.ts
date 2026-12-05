@@ -1,13 +1,14 @@
 // 친구 추천 — 서버 없이 되는 범위만.
-//  1) 공유 보너스: 공유 창(카카오톡·WhatsApp·문자…)을 열어 보내면 하루 1회 코인.
-//     실제로 보냈는지는 앱이 알 수 없다(그래서 하루 1회). 공유는 보너스일 뿐, 플레이를 막는 조건이 아니다.
+//  1) 공유 보너스: 공유 창(카카오톡·WhatsApp·문자…)을 열어 보내면 그때마다 코인.
+//     운영자 결정(2026-12-06): 한 번에 20코인, 하루 횟수 제한 없음 (전에는 하루 1회 50코인).
+//     실제로 보냈는지는 앱이 알 수 없다.
 //  2) 초대 코드: 공유 글에 내 코드가 들어가고, 받은 친구가 입력하면 친구가 코인을 받는다(설치당 1회).
 //     코드는 끝자리 검사 문자로 오타만 걸러 낸다. 초대한 사람 보상은 서버가 있어야 해서 없다.
 import { todayKey } from './economy';
 import type { Store } from './storage';
 
-/** 공유 보너스 (하루 1회) */
-export const SHARE_COINS = 50;
+/** 공유 보너스 (공유할 때마다, 횟수 제한 없음) */
+export const SHARE_COINS = 20;
 /** 초대 코드를 입력한 친구가 받는 코인 (설치당 1회) */
 export const INVITE_COINS = 100;
 
@@ -48,15 +49,10 @@ export function myInviteCode(st: InviteStore, rnd?: () => number): string {
   return st.invite.code;
 }
 
-export function shareClaimedToday(st: InviteStore, today = todayKey()): boolean {
-  return st.invite?.shareDay === today;
-}
-
-/** 공유를 마친 뒤 부른다. 오늘 처음이면 코인을 주고 받은 수를, 이미 받았으면 0 을 돌려준다 */
+/** 공유를 마친 뒤 부른다. 공유할 때마다 코인을 주고 받은 수를 돌려준다 */
 export function claimShare(st: InviteStore, today = todayKey()): number {
   myInviteCode(st);
-  if (shareClaimedToday(st, today)) return 0;
-  st.invite!.shareDay = today;
+  st.invite!.shareDay = today; // 마지막으로 공유한 날 (기록용)
   st.coins += SHARE_COINS;
   return SHARE_COINS;
 }

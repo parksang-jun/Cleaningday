@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimShare, INVITE_COINS, isValidCode, myInviteCode, newInviteCode, normalizeCode, redeemInvite, SHARE_COINS, shareClaimedToday } from './invite';
+import { claimShare, INVITE_COINS, isValidCode, myInviteCode, newInviteCode, normalizeCode, redeemInvite, SHARE_COINS } from './invite';
 import type { Store } from './storage';
 
 const fresh = (): Pick<Store, 'coins' | 'invite'> => ({ coins: 0 });
@@ -40,21 +40,18 @@ describe('초대 코드', () => {
   });
 });
 
-describe('공유 보너스', () => {
-  it('하루에 한 번만 준다', () => {
+describe('공유 보너스 (운영자 결정 2026-12-06: 한 번에 20코인, 하루 제한 없음)', () => {
+  it('한 번 공유하면 20코인', () => {
     const st = fresh();
-    expect(claimShare(st, '2026-11-28')).toBe(SHARE_COINS);
-    expect(shareClaimedToday(st, '2026-11-28')).toBe(true);
-    expect(claimShare(st, '2026-11-28')).toBe(0);
-    expect(st.coins).toBe(SHARE_COINS);
+    expect(claimShare(st, '2026-12-06')).toBe(20);
+    expect(SHARE_COINS).toBe(20);
+    expect(st.coins).toBe(20);
   });
 
-  it('다음 날에는 다시 받는다', () => {
+  it('같은 날 여러 번 공유해도 그때마다 받는다', () => {
     const st = fresh();
-    claimShare(st, '2026-11-28');
-    expect(shareClaimedToday(st, '2026-11-29')).toBe(false);
-    expect(claimShare(st, '2026-11-29')).toBe(SHARE_COINS);
-    expect(st.coins).toBe(SHARE_COINS * 2);
+    for (let i = 0; i < 5; i++) expect(claimShare(st, '2026-12-06')).toBe(20);
+    expect(st.coins).toBe(100);
   });
 });
 
