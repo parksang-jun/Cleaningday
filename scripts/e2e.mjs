@@ -1290,7 +1290,7 @@ try {
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
       const diag = await pf.locator('[data-testid="diag"]').innerText();
-      assert(diag.includes('1.3') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
+      assert(diag.includes('1.4') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
       await cf.close();
     }
 
