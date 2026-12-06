@@ -42,6 +42,7 @@ export class AdsController {
     const name = resolveProviderName();
     try {
       this.provider = await createProvider(name);
+      this.provider.onRewardedChange = () => this.onRewardedOffered?.(this.rewardedOffered());
       await this.provider.init();
       this.ready = true;
       track('ads_init', { provider: name });
@@ -135,6 +136,16 @@ export class AdsController {
 
   /** 보상형 광고가 보상 없이 끝났을 때 화면에 알릴 곳 — 'loading': 광고를 불러오는 중, 'unavailable': 볼 광고가 없음, 'closed': 끝까지 보지 않음 */
   onRewardedNotice: ((why: 'loading' | 'unavailable' | 'closed') => void) | null = null;
+
+  /**
+   * 광고 버튼을 보여 줄 것인가 (운영자 결정 2026-12-06: 광고가 없을 때는 광고 버튼을 숨긴다).
+   * 공급자가 "받아 보려 했지만 없다"고 알릴 때만 거짓 — 받는 중이거나 그런 정보가 없는 공급자는 그대로 보여 준다.
+   */
+  rewardedOffered(): boolean {
+    return this.provider.rewardedUnavailable?.() !== true;
+  }
+  /** 위 값이 바뀔 때 불린다 (화면의 광고 버튼을 숨기거나 다시 보여 준다) */
+  onRewardedOffered: ((offered: boolean) => void) | null = null;
 
   /** 보상형 광고. placement는 분석용 라벨(revive, slide) */
   async showRewarded(placement: string): Promise<boolean> {

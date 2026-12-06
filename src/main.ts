@@ -35,7 +35,7 @@ import { applyUpgrade, buyUpgrade, upgradeCost, upgradeGain, upgradeLevel } from
 import { allAreas, areaGate, areaOf, starsShort, totalStars } from './game/gates';
 import { leaderboard, rankScore } from './leaderboard';
 import { shareWith, type ShareOutcome, type ShareWays } from './share';
-import { claimShare, INVITE_COINS, myInviteCode, newInviteCode, redeemInvite, SHARE_COINS } from './invite';
+import { confirmCodeFor, confirmWaitSec, INVITE_COINS, looksLikeConfirm, myConfirmCode, myInviteCode, newInviteCode, redeemConfirm, redeemInvite, SHARE_COINS } from './invite';
 import { entryFee, payEntry, stageReward } from './stageFee';
 import { canOfferSkip, RENT_COINS, SKIP_COINS, skipStage, spend, STAR_RETRY_COINS } from './coinUse';
 import { COMEBACK_COINS, ATTENDANCE, attendanceIndex, attendanceReward, CHEST_COINS, chestReady, claimChest, claimMission, MISSION_COINS, missionDone, missionProgress, MISSIONS, missions, recordClear, recordVisit, type MissionId } from './retention';
@@ -44,13 +44,16 @@ import { cancelComebackNotifications, notifySupported, refreshComebackNotificati
 const app = document.getElementById('app')!;
 const ads = new AdsController();
 // 보상형 광고가 보상 없이 끝나면 이유를 알린다 — 아무 반응이 없으면 "준다고 해 놓고 안 준다"로 보인다
+// 광고가 없을 때는 광고 버튼을 숨긴다(운영자 결정 2026-12-06) — <html data-no-ads> 를 켜면 CSS 가 [data-ad] 버튼을 감춘다
+const syncAdButtons = (offered = ads.rewardedOffered()) => document.documentElement.toggleAttribute('data-no-ads', !offered);
+ads.onRewardedOffered = syncAdButtons;
 ads.onRewardedNotice = (why) => toast(esc(t(why === 'loading' ? 'adLoading' : why === 'closed' ? 'adClosedEarly' : 'adNotReady')), why === 'loading' ? 'info' : 'warn');
 let items: ItemEntry[] = allItems();
 /** 제휴 추천(실제 판매 제품) — 게임 아이템이 아니라 쇼호스트 카드 전용 */
 let affiliates: ItemEntry[] = [];
 const EXTEND_SEC = 30;
 const REFILL_SEC = 8;
-const HINT_COINS = 30;
+const HINT_COINS = 10;
 const HINT_AFTER_TRIES = 2;
 /** 안내 단계: 이 스테이지까지만 필요한 도구만 주고, 틀린 이유를 알려 주고, 힌트를 판다. 그 뒤로는 직접 찾아야 한다 */
 const GUIDED_UNTIL = 3;
@@ -177,19 +180,18 @@ function bindTipLinks(root: HTMLElement) {
 const SHARE_URL: string = import.meta.env.VITE_SHARE_URL || 'https://parksang-jun.github.io/Cleaningday/';
 
 function inviteCardHtml(): string {
-  const st = getStore();
   return `
     <section class="invite" data-testid="invite">
       <span class="invite__icon">📣</span>
       <span class="invite__body"><b>${esc(t('inviteTitle'))}</b><span class="small muted">${esc(t('inviteDesc', { c: SHARE_COINS, f: INVITE_COINS }))}</span>
-        ${st.invite?.redeemed ? '' : `<button class="link-btn small" data-act="invite-code" data-testid="invite-code">${esc(t('inviteEnter'))} ›</button>`}</span>
-      <button class="btn btn--sm btn--primary" data-act="invite-share" data-testid="invite-share">${esc(t('inviteShare'))} +${SHARE_COINS}</button>
+        <button class="link-btn small" data-act="invite-code" data-testid="invite-code">${esc(t('inviteEnter'))} ›</button></span>
+      <button class="btn btn--sm btn--primary" data-act="invite-share" data-testid="invite-share">${esc(t('inviteShare'))}</button>
     </section>`;
 }
 
 function bindInviteCard() {
   app.querySelector('[data-act="invite-share"]')?.addEventListener('click', () => void shareGame());
-  app.querySelector('[data-act="invite-code"]')?.addEventListener('click', openInviteCode);
+  app.querySelector('[data-act="invite-code"]')?.addEventListener('click', () => openInviteCode());
 }
 
 /** 마지막 공유·랭킹 실패 이유 — 진단 화면에서 본다 */
@@ -215,47 +217,48 @@ async function copyText(text: string): Promise<void> {
   if (!ok) throw new Error('copy blocked');
 }
 
-/** 판을 시작할 코인이 모자랄 때 — 얼마가 모자란지 보여 주고 친구 추천으로 바로 채울 수 있게 한다 */
+/** 판을 시작할 코인이 모자랄 때 — 얼마가 모자란지와 코인을 얻는 길을 보여 준다 */
 function openNeedCoins(fee: number, onChange: () => void) {
   track('entry_blocked', { coins: getStore().coins, fee });
   modal(
     `<h2>${esc(t('needCoinsTitle'))}</h2>
     <p data-testid="need-coins">${esc(t('needCoinsBody', { c: fee }))} 🪙 <b data-el="have">${getStore().coins}</b> / ${fee}</p>
     <p class="muted small">${esc(t('needCoinsHow', { s: SHARE_COINS }))}</p>
-    <button class="btn btn--primary btn--block" data-act="share" data-testid="need-share">📣 ${esc(t('inviteShare'))} +${SHARE_COINS}</button>
+    <button class="btn btn--primary btn--block" data-act="share" data-testid="need-share">📣 ${esc(t('inviteTitle'))}</button>
+    <button class="btn btn--block" data-act="code" data-testid="need-code">${esc(t('inviteEnter'))}</button>
     <button class="btn btn--block" data-act="close" data-testid="need-close">${t('close')}</button>`,
     (root, close) => {
+      root.dataset.el = 'need';
       root.querySelector('[data-act="close"]')!.addEventListener('click', close);
-      root.querySelector('[data-act="share"]')!.addEventListener('click', async () => {
-        await shareGame();
-        const have = root.querySelector('[data-el="have"]');
-        if (have) have.textContent = String(getStore().coins);
-        onChange();
-        if (getStore().coins >= fee) close();
-      });
+      root.querySelector('[data-act="share"]')!.addEventListener('click', () => void shareGame());
+      root.querySelector('[data-act="code"]')!.addEventListener('click', () =>
+        openInviteCode(() => {
+          onChange();
+          if (getStore().coins >= fee) close();
+        }),
+      );
     },
   );
 }
 
-/** 공유 보너스를 준다 (공유할 때마다) */
-function grantShare(via: string) {
-  const got = claimShare(getStore());
-  persist();
-  track('invite_share', { coins: got, via });
-  if (got > 0) {
-    sfx.buy();
-    toast(esc(t('inviteShared', { c: got })), 'good');
-  }
+/** 화면에 보이는 코인 숫자를 다시 맞춘다 (홈 · 판 시작 화면 · 코인 부족 화면) */
+function refreshCoinViews() {
   if (document.querySelector('.home')) renderHome();
   document.querySelectorAll('[data-el="intro-coins"], [data-el="have"]').forEach((el) => (el.textContent = String(getStore().coins)));
 }
 
+/** 추천 글을 보낸 뒤 — 코인은 친구가 확인 코드를 보내 줬을 때 받는다(운영자 결정 2026-12-06) */
+function afterShare(via: string, kind: 'invite' | 'confirm') {
+  track(kind === 'invite' ? 'invite_share' : 'confirm_share', { via });
+  toast(esc(t(kind === 'invite' ? 'inviteSent' : 'confirmSent', { c: SHARE_COINS })), 'good');
+}
+
 /**
- * 공유 창이 끝내 열리지 않을 때 쓰는 앱 안 화면 — 추천 글을 보여 주고 복사하게 한다.
+ * 공유 창이 끝내 열리지 않을 때 쓰는 앱 안 화면 — 보낼 글을 보여 주고 복사하게 한다.
  * (12-06 제보: 공유가 안 됨. 기기의 공유 창에 기대지 않는 길을 하나 둔다.)
  */
-function openShareSheet(text: string) {
-  const full = `${text} ${SHARE_URL}`;
+function openShareSheet(text: string, kind: 'invite' | 'confirm') {
+  const full = kind === 'invite' ? `${text} ${SHARE_URL}` : text;
   modal(
     `<h2>${esc(t('inviteTitle'))}</h2>
     <p class="muted small">${esc(t('inviteManual'))}</p>
@@ -268,7 +271,7 @@ function openShareSheet(text: string) {
           () => {
             close();
             toast(esc(t('inviteCopied')));
-            grantShare('sheet');
+            afterShare('sheet', kind);
           },
           () => toast(esc(t('inviteSelect')), 'warn'), // 복사도 막힌 기기: 글을 길게 눌러 직접 복사
         );
@@ -277,44 +280,47 @@ function openShareSheet(text: string) {
   );
 }
 
-/** 공유 창을 연다 (share.ts): 앱 공유 창 → 브라우저 공유 → 글 복사 순으로 시도한다 */
-async function openShare(text: string): Promise<ShareOutcome> {
+/** 공유 창을 연다 (share.ts): 앱 공유 창 → 브라우저 공유 순으로 시도한다. url 은 추천 글에만 붙인다 */
+async function openShare(text: string, url: string): Promise<ShareOutcome> {
   let native: ShareWays['native'] = null;
   if (Capacitor.isNativePlatform()) {
-    native = async (tx, url) => {
+    native = async (tx, u) => {
       const { Share } = await import('@capacitor/share');
-      await Share.share({ text: tx, url, dialogTitle: t('inviteTitle') });
+      await Share.share(u ? { text: tx, url: u, dialogTitle: t('inviteTitle') } : { text: tx, dialogTitle: t('inviteTitle') });
     };
   }
-  const web = typeof navigator.share === 'function' ? (d: { text: string; url: string }) => navigator.share(d) : null;
+  const web = typeof navigator.share === 'function' ? (d: { text: string; url: string }) => navigator.share(d.url ? d : { text: d.text }) : null;
   // 복사는 여기서 하지 않는다 — 공유 창이 안 열리면 앱 안 화면(openShareSheet)에서 글을 보여 주고 복사하게 한다
-  return shareWith({ native, web, copy: null }, text, SHARE_URL);
+  return shareWith({ native, web, copy: null }, text, url);
 }
 
 let sharing = false;
-async function shareGame() {
+/** 글을 친구에게 보낸다 — kind 'invite': 내 초대 코드가 든 추천 글, 'confirm': 친구에게 돌려보내는 확인 코드 */
+async function sendToFriend(text: string, kind: 'invite' | 'confirm') {
   if (sharing) return; // 공유 창이 떠 있는 동안 다시 눌러도 겹쳐 열지 않는다
   sharing = true;
   try {
-    const st = getStore();
-    const code = myInviteCode(st);
-    persist();
-    track('invite_share_open', {});
-    const text = t('inviteMessage', { code, f: INVITE_COINS });
-    const res = await openShare(text);
+    track(`${kind}_share_open`, {});
+    const res = await openShare(text, kind === 'invite' ? SHARE_URL : '');
     if (!res.ok) {
       if (res.reason === 'failed') {
         lastShareError = res.error;
         track('invite_share_error', { message: res.error.slice(0, 120) });
-        openShareSheet(text);
+        openShareSheet(text, kind);
       }
       return;
     }
     lastShareError = '';
-    grantShare(res.via);
+    afterShare(res.via, kind);
   } finally {
     sharing = false;
   }
+}
+
+async function shareGame() {
+  const code = myInviteCode(getStore());
+  persist();
+  await sendToFriend(t('inviteMessage', { code, f: INVITE_COINS }), 'invite');
 }
 
 /** 기기에서 바로 보는 진단 정보 (설정 > 문제 진단) — 광고·공유가 안 될 때 화면을 찍어 보내면 원인을 알 수 있다 */
@@ -339,29 +345,67 @@ function openDiagnostics() {
   );
 }
 
-function openInviteCode() {
+/**
+ * 코드 입력 화면 — 한 칸에서 두 가지를 받는다.
+ *  · 친구의 초대 코드(7자): 내가 코인을 받고, 친구에게 돌려보낼 확인 코드가 생긴다
+ *  · 친구가 보내 준 확인 코드(10자): 내가 초대한 친구가 확인해 준 것 — 그때 추천 코인을 받는다
+ */
+function openInviteCode(onChange?: () => void) {
+  const confirmHtml = () => {
+    const c = myConfirmCode(getStore());
+    return c
+      ? `<div class="invite__confirm" data-testid="confirm-box"><p class="small">${esc(t('confirmYours'))}</p><b class="invite__code" data-testid="confirm-code">${esc(c)}</b>
+          <button class="btn btn--sm btn--primary" data-act="send-confirm" data-testid="confirm-send">${esc(t('confirmSend'))}</button></div>`
+      : '';
+  };
   modal(
     `<h2>${esc(t('inviteEnter'))}</h2>
-    <p class="muted small">${esc(t('inviteEnterDesc', { f: INVITE_COINS }))}</p>
-    <input class="invite__input" data-testid="invite-input" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC2345">
+    <p class="muted small">${esc(t('inviteEnterDesc', { f: INVITE_COINS, c: SHARE_COINS }))}</p>
+    <input class="invite__input" data-testid="invite-input" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC2345">
     <p class="invite__msg small" data-el="msg" data-testid="invite-msg"></p>
     <div class="btn-row"><button class="btn btn--primary" data-act="ok" data-testid="invite-ok">${t('inviteRedeem')}</button><button class="btn" data-act="close">${t('close')}</button></div>
+    <div data-el="confirm">${confirmHtml()}</div>
     <p class="muted small">${esc(t('inviteMine'))}: <b data-testid="invite-mine">${esc(myInviteCode(getStore()))}</b></p>`,
     (root, close) => {
       persist();
+      const msg = root.querySelector<HTMLElement>('[data-el="msg"]')!;
+      const input = root.querySelector<HTMLInputElement>('.invite__input')!;
+      const say = (text: string, good = false) => {
+        msg.textContent = text;
+        msg.classList.toggle('is-good', good);
+      };
+      const bindSend = () =>
+        root.querySelector('[data-act="send-confirm"]')?.addEventListener('click', () => {
+          const c = myConfirmCode(getStore());
+          if (c) void sendToFriend(t('confirmMessage', { code: c, c: SHARE_COINS }), 'confirm');
+        });
+      bindSend();
       root.querySelector('[data-act="close"]')!.addEventListener('click', close);
       root.querySelector('[data-act="ok"]')!.addEventListener('click', () => {
-        const res = redeemInvite(getStore(), root.querySelector<HTMLInputElement>('.invite__input')!.value);
-        track('invite_redeem', { result: res });
-        if (res !== 'ok') {
-          root.querySelector('[data-el="msg"]')!.textContent = t(`inviteErr_${res}`);
-          return;
+        const value = input.value;
+        if (looksLikeConfirm(value)) {
+          // 친구가 보내 준 확인 코드
+          const res = redeemConfirm(getStore(), value);
+          track('confirm_redeem', { result: res });
+          if (res !== 'ok') return say(t(`confirmErr_${res}`, { n: confirmWaitSec(getStore()) }));
+          persist();
+          sfx.buy();
+          input.value = '';
+          say(t('confirmRedeemed', { c: SHARE_COINS }), true);
+        } else {
+          // 친구의 초대 코드
+          const res = redeemInvite(getStore(), value);
+          track('invite_redeem', { result: res });
+          if (res !== 'ok') return say(t(`inviteErr_${res}`));
+          persist();
+          sfx.buy();
+          input.value = '';
+          say(t('inviteRedeemed', { c: INVITE_COINS }), true);
+          root.querySelector('[data-el="confirm"]')!.innerHTML = confirmHtml();
+          bindSend();
         }
-        persist();
-        sfx.buy();
-        close();
-        toast(t('inviteRedeemed', { c: INVITE_COINS }), 'good');
-        if (document.querySelector('.home')) renderHome();
+        refreshCoinViews();
+        onChange?.();
       });
     },
   );
@@ -967,7 +1011,7 @@ function presentHostWith(entry: ItemEntry, placement: Placement, dirt: DirtType 
     buyLabel: p.affiliate ? t('mallSeeOn', { m: MARKET_LABEL[market] }) : undefined,
     context: ctx?.context,
     usedItem: ctx?.usedItem,
-    trialLabel: nextStage ? t('hostTrialNext') : undefined,
+    trialLabel: nextStage && ads.rewardedOffered() ? t('hostTrialNext') : undefined,
     onTrial: async () => {
       const ok = await ads.showRewarded('try_item');
       if (!ok) return false;
@@ -1681,7 +1725,7 @@ function showGearTip(pick: GearPick, reason: GearReason) {
     <div class="gear__item"><span class="gear__icon">${iconFor(pick.spec.base)}</span><span class="gear__name">${esc(name)}</span>${gearBadges(pick)}</div>
     <p class="gear__line">${esc(t(`gearLine_${reason}`, { item: name, dirt: dirtName, x: pick.x }))}</p>
     <div class="gear__act">
-      ${can ? `<button class="btn btn--sm btn--primary" data-act="gear-buy" data-testid="gear-buy">${esc(t('gearBuy', { c: pick.spec.cost }))}</button>` : `<button class="btn btn--sm btn--ad" data-act="gear-ad" data-testid="gear-ad" ${adCoinsLeft(st) > 0 ? '' : 'disabled'}>${esc(t('gearPoor', { c: pick.spec.cost, a: AD_COINS }))}</button>`}
+      ${can ? `<button class="btn btn--sm btn--primary" data-act="gear-buy" data-testid="gear-buy">${esc(t('gearBuy', { c: pick.spec.cost }))}</button>` : `<button class="btn btn--sm btn--ad" data-ad data-act="gear-ad" data-testid="gear-ad" ${adCoinsLeft(st) > 0 ? '' : 'disabled'}>${esc(t('gearPoor', { c: pick.spec.cost, a: AD_COINS }))}</button>`}
       <button class="btn btn--sm" data-act="gear-shop" data-testid="gear-shop">${t('shop')}</button>
     </div>`;
   el.dataset.item = pick.spec.id;
@@ -2346,7 +2390,7 @@ function failLevel(reason: 'time' | 'ruined' = 'time') {
       <p class="muted">${esc(reason === 'ruined' ? t('ruinedText') : t('failText'))} · ${Math.floor(g.session.cleanliness * 100)}% / ${Math.round(g.level.passClean * 100)}%</p>
       ${streakLine}
       ${tipsHtml}
-      ${reason === 'ruined' ? '' : `<button class="btn btn--ad btn--block" data-act="extend" data-testid="extend">${t('extendAd')}</button><button class="btn btn--block" data-act="extend-coins" data-testid="extend-coins" ${getStore().coins < CONTINUE_COINS ? 'disabled' : ''}>${esc(t('extendCoins', { c: CONTINUE_COINS, s: BOOSTERS.time.amount }))}</button>`}
+      ${reason === 'ruined' ? '' : `<button class="btn btn--ad btn--block" data-ad data-act="extend" data-testid="extend">${t('extendAd')}</button><button class="btn btn--block" data-act="extend-coins" data-testid="extend-coins" ${getStore().coins < CONTINUE_COINS ? 'disabled' : ''}>${esc(t('extendCoins', { c: CONTINUE_COINS, s: BOOSTERS.time.amount }))}</button>`}
       ${failGear ? `<p class="result__gear" data-testid="fail-gear">${iconFor(failGear.spec.base)} ${esc(t('gearLine_fail', { item: t(`item_${failGear.spec.base}`), dirt: t(`dirt_${failGear.dirt}`), x: failGear.x }))} <button class="link-btn small" data-act="fail-shop">${t('shop')} ›</button></p>` : ''}
       ${failGear ? `<button class="btn btn--block" data-act="rent" data-testid="fail-rent" data-rent="${failGear.spec.id}" ${getStore().coins < RENT_COINS ? 'disabled' : ''}>🧰 ${esc(t('rentRetry', { item: t(`item_${failGear.spec.base}`), c: RENT_COINS }))}</button>` : ''}
       ${offerSkip ? `<button class="btn btn--block" data-act="skip" data-testid="fail-skip" ${getStore().coins < SKIP_COINS ? 'disabled' : ''}>⏭ ${esc(t('skipStage', { c: SKIP_COINS }))}</button>` : ''}
@@ -2434,7 +2478,7 @@ function offerRefill(entry: ItemEntry) {
   const spec = entry.spec;
   modal(
     `<h2>${esc(t('empty', { item: itemName(entry) }))}</h2>
-    <button class="btn btn--ad btn--block" data-act="refill" data-testid="refill">${esc(t('refillAd', { item: itemName(entry) }))}</button>
+    <button class="btn btn--ad btn--block" data-ad data-act="refill" data-testid="refill">${esc(t('refillAd', { item: itemName(entry) }))}</button>
     <button class="btn btn--block" data-act="close">${t('close')}</button>`,
     (root, close) => {
       root.querySelector('[data-act="refill"]')!.addEventListener('click', async (e) => {
@@ -2522,7 +2566,7 @@ function openJournal() {
         if (guided(g.level)) {
           if (hr && hintLvl < 2) {
             const canHint = tries >= HINT_AFTER_TRIES;
-            body += `<div class="journal__hint">${canHint ? `<button class="btn btn--sm btn--ad" data-hint-ad="${d}" data-testid="hint-ad-${d}">${t('journalHintAd')}</button><button class="btn btn--sm" data-hint-coins="${d}" data-testid="hint-coins-${d}">${esc(t('journalHintCoins', { c: HINT_COINS }))}</button>` : `<span class="small muted">${t('journalHint')}: ${tries}/${HINT_AFTER_TRIES} ${t('tried')}</span>`}</div>`;
+            body += `<div class="journal__hint">${canHint ? `<button class="btn btn--sm btn--ad" data-ad data-hint-ad="${d}" data-testid="hint-ad-${d}">${t('journalHintAd')}</button><button class="btn btn--sm" data-hint-coins="${d}" data-testid="hint-coins-${d}">${esc(t('journalHintCoins', { c: HINT_COINS }))}</button>` : `<span class="small muted">${t('journalHint')}: ${tries}/${HINT_AFTER_TRIES} ${t('tried')}</span>`}</div>`;
           }
         } else {
           // 안내 단계 이후: 힌트 없음. 이 오염을 닦는 광고 제품이 있으면 쇼호스트가 대신 소개한다
@@ -2654,7 +2698,7 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
       ${found}
       ${tipsBlock}
       <div class="result__today" data-testid="result-missions"><b>🎯 ${esc(t('resultMissions'))}</b><ul class="missions missions--compact">${missionRowsHtml(false)}</ul>${nextAreaGoalHtml()}</div>
-      <button class="btn btn--ad btn--block" data-act="double" data-testid="double">${t('doubleAd')}</button>
+      <button class="btn btn--ad btn--block" data-ad data-act="double" data-testid="double">${t('doubleAd')}</button>
       ${hasNext ? `<button class="btn btn--primary btn--block" data-act="next" data-testid="next">${t('next')}</button>` : ''}
       ${gateLeft > 0 ? `<button class="btn btn--primary btn--block" data-act="gate-result" data-testid="result-gate">🔒 ${esc(t('gateResult', { n: gateLeft }))}</button>` : ''}
       ${starRetry ? `<button class="btn btn--block" data-act="star-retry" data-testid="star-retry" ${getStore().coins < STAR_RETRY_COINS ? 'disabled' : ''}>⭐ ${esc(t('starRetry', { c: STAR_RETRY_COINS }))}</button>` : ''}
@@ -2764,14 +2808,14 @@ function openShop(inGame = false, tab: 'game' | 'mall' = 'game') {
     const trial = game?.trials.has(e.spec.id);
     const harms = e.spec.harms.map((s) => t(`surf_${s}`)).join(', ');
     let action = '';
-    if (e.sponsor) action = `${inGame && !trial ? `<button class="btn btn--sm btn--ad" data-try="${esc(e.spec.id)}">${t('tryAd')}</button>` : trial ? `<span class="pill">${t('owned')}</span>` : ''}${e.sponsor.affiliate ? '' : `<button class="btn btn--sm" data-evidence="${esc(e.spec.id)}">${t('evidence')}</button>`}`;
+    if (e.sponsor) action = `${inGame && !trial ? `<button class="btn btn--sm btn--ad" data-ad data-try="${esc(e.spec.id)}">${t('tryAd')}</button>` : trial ? `<span class="pill">${t('owned')}</span>` : ''}${e.sponsor.affiliate ? '' : `<button class="btn btn--sm" data-evidence="${esc(e.spec.id)}">${t('evidence')}</button>`}`;
     else if (own) {
       const lv = upgradeLevel(st, e.spec.id);
       const cost = upgradeCost(lv);
       action = `<span class="pill pill--lv" data-testid="lv-${esc(e.spec.id)}">Lv.${lv}</span>${cost === null ? `<span class="pill">MAX</span>` : `<button class="btn btn--sm btn--primary" data-upgrade="${esc(e.spec.id)}" data-testid="upgrade-${esc(e.spec.id)}" ${st.coins < cost ? 'data-poor="1"' : ''}>⬆ ${t('upgradeBuy', { c: cost })}</button>`}`;
     }
     else
-      action = `<button class="btn btn--sm btn--primary" data-buy="${esc(e.spec.id)}" ${st.coins < e.spec.cost ? 'data-poor="1"' : ''}>${t('buy', { c: e.spec.cost })}</button>${inGame && !trial ? `<button class="btn btn--sm btn--ad" data-try="${esc(e.spec.id)}">${t('tryAd')}</button>` : ''}`;
+      action = `<button class="btn btn--sm btn--primary" data-buy="${esc(e.spec.id)}" ${st.coins < e.spec.cost ? 'data-poor="1"' : ''}>${t('buy', { c: e.spec.cost })}</button>${inGame && !trial ? `<button class="btn btn--sm btn--ad" data-ad data-try="${esc(e.spec.id)}">${t('tryAd')}</button>` : ''}`;
     return `<li class="shop__item${e.sponsor ? ' is-sponsor' : ''}${e.spec.premium ? ' is-premium' : ''}" data-testid="shop-${esc(e.spec.id)}">
       <div class="shop__icon">${iconFor(e.spec.base)}</div>
       <div class="shop__body">
@@ -2799,7 +2843,7 @@ function openShop(inGame = false, tab: 'game' | 'mall' = 'game') {
     return `<li class="shop__item is-booster" data-testid="shop-booster-${id}">
       <div class="shop__icon shop__icon--emoji">${def.icon}</div>
       <div class="shop__body"><div class="shop__name">${esc(t(`booster_${id}`))} <span class="pill">×${st.boosters[id]}</span></div><div class="small">${esc(t(`booster_${id}_desc`))}</div></div>
-      <div class="shop__act"><button class="btn btn--sm btn--primary" data-buy-booster="${id}" ${st.coins < def.cost ? 'data-poor="1"' : ''}>${t('buyBooster', { c: def.cost })}</button>${adBoostersLeft(st) > 0 ? `<button class="btn btn--sm btn--ad" data-ad-booster="${id}">${t('boosterAd')}</button>` : ''}</div>
+      <div class="shop__act"><button class="btn btn--sm btn--primary" data-buy-booster="${id}" ${st.coins < def.cost ? 'data-poor="1"' : ''}>${t('buyBooster', { c: def.cost })}</button>${adBoostersLeft(st) > 0 ? `<button class="btn btn--sm btn--ad" data-ad data-ad-booster="${id}">${t('boosterAd')}</button>` : ''}</div>
     </li>`;
   });
   const coinsAd = adCoinsLeft(st);
@@ -2809,7 +2853,7 @@ function openShop(inGame = false, tab: 'game' | 'mall' = 'game') {
     <h3>🚫 ${t('adFreeTitle')}</h3><p class="small muted">${esc(t('adFreeIntro'))}</p>
     ${adFree(st) ? `<p class="adfree__on" data-testid="adfree-active">✓ ${esc(t('adFreeActive', { d: adFreeLeft(st) }))}</p>` : ''}
     <ul class="shop__list" data-testid="adfree-list">${AD_FREE_PASSES.map((p) => `<li class="shop__item" data-testid="adfree-${p.id}"><span class="shop__icon shop__icon--emoji">🚫</span><div class="shop__body"><div class="shop__name">${esc(t(`adFree_${p.id}`))}</div><div class="small muted">${esc(t('adFreeDesc'))}</div></div><button class="btn btn--sm btn--primary" data-adfree="${p.id}" ${st.coins < p.cost ? 'data-poor="1"' : ''}>${esc(t('buyBooster', { c: p.cost }))}</button></li>`).join('')}</ul>
-    <div class="coin-ad"><span class="small">${esc(t('coinsAdLeft', { n: coinsAd, max: AD_COINS_PER_DAY }))}</span><button class="btn btn--sm btn--ad" data-ad-coins ${coinsAd > 0 ? '' : 'disabled'} data-testid="ad-coins">${esc(t('coinsAd', { c: AD_COINS }))}</button></div>
+    <div class="coin-ad"><span class="small">${esc(t('coinsAdLeft', { n: coinsAd, max: AD_COINS_PER_DAY }))}</span><button class="btn btn--sm btn--ad" data-ad data-ad-coins ${coinsAd > 0 ? '' : 'disabled'} data-testid="ad-coins">${esc(t('coinsAd', { c: AD_COINS }))}</button></div>
     ${live.length ? `<div class="live" data-testid="live"><div class="live__head"><span class="host__live">● LIVE</span> <b>${esc(t('hostTitle', { name: hostName() }))}</b></div><div class="live__row">${live.map((e) => `<button class="live__item" data-live="${esc(e.spec.id)}" data-testid="live-${esc(e.spec.id)}"><span class="host-rec__avatar">${hostAvatarSmall({ photo: e.sponsor!.hostPhoto ?? hostConfig().photo })}</span><span class="small"><b>${esc(e.sponsor!.brand)}</b><br>${esc(e.sponsor!.name)}</span><span class="tag-ad">${t('sponsored')}</span></button>`).join('')}</div></div>` : ''}
     ${sponsors.length ? `<ul class="shop__list">${sponsors.map(row).join('')}</ul>` : ''}
     <h3>⚡ ${t('premiumTab')}</h3><p class="small muted">${esc(t('premiumIntro'))}</p>
@@ -3235,6 +3279,7 @@ declare global {
       used: () => string[];
       coins: () => number;
       inviteCode: () => string;
+      confirmCode: (inviter: string, friend: string) => string;
       selected: () => string | null;
       clearAll: () => void;
       setUnlocked: (n: number, stars?: number) => void;
@@ -3305,6 +3350,7 @@ function exposeDebug() {
     used: () => [...(game?.used ?? [])],
     coins: () => getStore().coins,
     inviteCode: () => newInviteCode(),
+    confirmCode: (inviter: string, friend: string) => confirmCodeFor(inviter, friend),
     boosters: () => ({ ...getStore().boosters }),
     selected: () => game?.selected ?? null,
     clearAll: () => {

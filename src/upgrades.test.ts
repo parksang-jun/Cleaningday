@@ -31,12 +31,12 @@ describe('도구 강화', () => {
     expect(upgradeLevel(st, 'cloth')).toBe(MAX_LEVEL);
     expect(upgradeCost(MAX_LEVEL)).toBeNull();
     expect(buyUpgrade(st, 'cloth')).toBe(false);
-    expect(st.coins).toBe(2000 - 1850);
+    expect(st.coins).toBe(2000 - UPGRADE_COSTS.reduce((a, b) => a + b, 0));
   });
   it('코인이 모자라면 사지 못하고 아무것도 바뀌지 않는다', () => {
-    const st = { coins: 99, upgrades: {} as Record<string, number> };
+    const st = { coins: UPGRADE_COSTS[0] - 1, upgrades: {} as Record<string, number> };
     expect(buyUpgrade(st, 'cloth')).toBe(false);
-    expect(st).toEqual({ coins: 99, upgrades: {} });
+    expect(st).toEqual({ coins: UPGRADE_COSTS[0] - 1, upgrades: {} });
   });
   it('저장값이 이상해도 1~5 로 읽는다', () => {
     expect(upgradeLevel({ upgrades: { a: 99, b: -3, c: 2.7 } }, 'a')).toBe(5);

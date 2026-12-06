@@ -454,7 +454,7 @@ try {
   const gear4 = await page.locator('[data-testid="gear-tip"]').innerText();
   assert(gear4.includes('gear tip') && gear4.includes('Steam cleaner') && gear4.includes('faster'), `host's gear tip recommends the steam cleaner for the window film (${slowTip ? 'slow pace' : 'second mess'}: "${gear4.split('\n')[1]}")`);
   assert(gear4.includes('taking a while') || gear4.includes('Getting messed up again'), 'gear tip explains itself in context (slow pace / re-soiling)');
-  assert((await page.locator('[data-testid="gear-buy"]').innerText()).includes('1,200') || (await page.locator('[data-testid="gear-buy"]').innerText()).includes('1200'), 'with enough coins the tip offers "Buy now · 1200 coins"');
+  assert((await page.locator('[data-testid="gear-buy"]').innerText()).includes('300'), 'with enough coins the tip offers "Buy now · 300 coins"');
   await page.screenshot({ path: resolve(shots, '05c-gear-tip.png') });
   if (!(await page.locator('[data-testid="gear-tip"]:not([hidden])').count())) await page.evaluate(() => window.__sparkle.gearTip('slow')); // 14초 자동 닫힘 대비
   await page.click('[data-testid="gear-shop"]');
@@ -574,23 +574,23 @@ try {
   await page.click('[data-testid="booster-time"]');
   await page.waitForSelector('[data-testid="shop"]');
   assert((await page.locator('[data-testid="booster-list"] .shop__item').count()) === 4, 'tapping an empty slot opens the shop with the boosters listed');
-  assert((await page.locator('[data-testid="ad-coins"]').innerText()).includes('+80'), 'shop offers "watch ad → +80 coins"');
+  assert((await page.locator('[data-testid="ad-coins"]').innerText()).includes('+30'), 'shop offers "watch ad → +30 coins"');
   assert((await page.locator('[data-testid="shop"] .coin-ad').innerText()).includes('5/5'), 'coin ads show the daily allowance (5/5)');
   const coinsA = await page.evaluate(() => window.__sparkle.coins());
   await page.click('[data-testid="ad-coins"]');
   await page.waitForTimeout(1600);
   await page.waitForSelector('[data-testid="shop"]');
   const coinsA2 = await page.evaluate(() => window.__sparkle.coins());
-  assert(coinsA2 === coinsA + 80, `rewarded ad pays +80 coins (${coinsA} → ${coinsA2})`);
+  assert(coinsA2 === coinsA + 30, `rewarded ad pays +30 coins (${coinsA} → ${coinsA2})`);
   assert((await page.locator('[data-testid="shop"] .coin-ad').innerText()).includes('4/5'), 'daily coin-ad counter drops to 4/5');
   await page.click('[data-testid="ad-coins"]');
   await page.waitForTimeout(1600);
   await page.waitForSelector('[data-testid="shop"]');
   const coinsB = await page.evaluate(() => window.__sparkle.coins());
-  assert(coinsB === coinsA + 160 && (await page.locator('[data-testid="shop"] .coin-ad').innerText()).includes('3/5'), 'a second coin ad pays again and the counter reads 3/5');
+  assert(coinsB === coinsA + 60 && (await page.locator('[data-testid="shop"] .coin-ad').innerText()).includes('3/5'), 'a second coin ad pays again and the counter reads 3/5');
   await page.click('[data-testid="shop-booster-time"] [data-buy-booster]');
   await page.waitForSelector('[data-testid="shop"]');
-  assert((await page.evaluate(() => window.__sparkle.coins())) === coinsB - 60, 'extra-time booster costs 60 coins');
+  assert((await page.evaluate(() => window.__sparkle.coins())) === coinsB - 20, 'extra-time booster costs 20 coins');
   assert((await page.evaluate(() => window.__sparkle.boosters())).time === 1, 'booster is stocked after buying');
   await page.click('[data-testid="shop-booster-bomb"] [data-ad-booster]');
   await page.waitForTimeout(1600);
@@ -599,7 +599,7 @@ try {
   assert((await page.locator('[data-testid="booster-list"] .shop__item').count()) === 4, 'shop lists the mess shield as the 4th booster');
   await page.click('[data-testid="shop-booster-shield"] [data-buy-booster]');
   await page.waitForSelector('[data-testid="shop"]');
-  assert((await page.evaluate(() => window.__sparkle.boosters())).shield === 1, 'mess shield bought (80 coins)');
+  assert((await page.evaluate(() => window.__sparkle.boosters())).shield === 1, 'mess shield bought (30 coins)');
   await page.screenshot({ path: resolve(shots, '08b-shop-boosters.png'), fullPage: true });
   await page.click('[data-testid="shop"] [data-act="close"]');
   await page.waitForTimeout(200);
@@ -618,21 +618,21 @@ try {
   await page.screenshot({ path: resolve(shots, '08c-foam-bomb.png') });
   // 장비 추천(느리게 가는 중) — 코인이 모자라면 "광고 보고 +80", 채워지면 바로 구매 → 툴바에 장착되고 선택됨
   const coinsG1 = await page.evaluate(() => window.__sparkle.coins());
-  await page.evaluate(() => window.__sparkle.setCoins(750));
+  await page.evaluate(() => window.__sparkle.setCoins(180));
   assert(await page.evaluate(() => window.__sparkle.gearTip('slow', 'grease')), 'gear tip can be raised for the stove grease');
   const gear25 = await page.locator('[data-testid="gear-tip"]').innerText();
   assert(gear25.includes('Drill brush') && gear25.includes('taking a while'), `slow-going tip recommends the drill brush for stove grease ("${gear25.replace(/\n+/g, ' | ')}")`);
-  assert((await page.locator('[data-testid="gear-ad"]').count()) === 1 && (await page.locator('[data-testid="gear-buy"]').count()) === 0, '750 coins < 800 → the tip offers "watch ad +80" instead of buy');
+  assert((await page.locator('[data-testid="gear-ad"]').count()) === 1 && (await page.locator('[data-testid="gear-buy"]').count()) === 0, '180 coins < 200 → the tip offers "watch ad +30" instead of buy');
   await page.click('[data-testid="gear-ad"]');
   await page.waitForTimeout(1600);
-  assert((await page.evaluate(() => window.__sparkle.coins())) === 830, 'gear tip ad pays +80 coins');
+  assert((await page.evaluate(() => window.__sparkle.coins())) === 210, 'gear tip ad pays +30 coins');
   assert((await page.locator('[data-testid="gear-buy"]').count()) === 1, 'card re-renders with a buy button once affordable');
   await page.click('[data-testid="gear-buy"]');
   await page.waitForTimeout(200);
-  assert((await page.evaluate(() => window.__sparkle.coins())) === 30, 'drill brush bought from the tip for 800 coins');
+  assert((await page.evaluate(() => window.__sparkle.coins())) === 10, 'drill brush bought from the tip for 200 coins');
   assert((await page.locator('[data-testid="item-drillbrush"].is-on').count()) === 1, 'bought gear lands in the toolbar already selected');
   assert((await page.locator('[data-testid="gear-tip"]:not([hidden])').count()) === 0, 'tip closes after buying');
-  await page.evaluate((n) => window.__sparkle.setCoins(n), coinsG1 + 80 - 800); // 실제 흐름과 같은 잔액으로
+  await page.evaluate((n) => window.__sparkle.setCoins(n), coinsG1 + 30 - 200); // 실제 흐름과 같은 잔액으로
   // 재오염 차단: 25초 동안 기름이 안 튄다
   await page.evaluate(() => window.__sparkle.setShield(0));
   await page.waitForTimeout(100);
@@ -647,11 +647,11 @@ try {
   const coinsC = await page.evaluate(() => window.__sparkle.coins());
   await page.evaluate(() => window.__sparkle.forceExpire());
   await page.waitForSelector('[data-testid="fail"]');
-  assert((await page.locator('[data-testid="extend-coins"]').count()) === 1, 'fail screen offers "continue for 100 coins" next to the ad');
+  assert((await page.locator('[data-testid="extend-coins"]').count()) === 1, 'fail screen offers "continue for 30 coins" next to the ad');
   await page.click('[data-testid="extend-coins"]');
   await page.waitForTimeout(300);
   assert((await page.locator('[data-testid="fail"]').count()) === 0, 'coin continue resumes the stage');
-  assert((await page.evaluate(() => window.__sparkle.coins())) === coinsC - 100, 'coin continue costs 100 coins');
+  assert((await page.evaluate(() => window.__sparkle.coins())) === coinsC - 30, 'coin continue costs 30 coins');
   assert((await page.evaluate(() => window.__sparkle.session().limitSec)) === limitAfter + 20, 'coin continue adds 20s');
 
   await page.click('[data-testid="back"]');
@@ -1012,7 +1012,7 @@ try {
   assert((await page.locator('[data-testid="adfree-list"] .shop__item').count()) === 3, 'shop sells ad-free passes (1 / 7 / 30 days) for coins');
   await page.click('[data-testid="adfree-day"] [data-adfree]');
   await page.waitForSelector('[data-testid="adfree-active"]');
-  assert((await page.evaluate(() => window.__sparkle.coins())) === 100, 'one-day ad-free pass costs 300 coins');
+  assert((await page.evaluate(() => window.__sparkle.coins())) === 300, 'one-day ad-free pass costs 100 coins');
   await page.click('[data-testid="shop"] [data-act="close"]');
   await page.click('[data-testid="area-living"]');
   await page.click('[data-testid="stage-4"]');
@@ -1042,7 +1042,7 @@ try {
     await pg.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
     await pg.waitForSelector('[data-testid="play"]');
     // 거실 12판을 전부 별 1개로 깬 상태 (둘째 구역 관문 18개에 6개 모자람)
-    await pg.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(13, 1); window.__sparkle.setCoins(400); });
+    await pg.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(13, 1); window.__sparkle.setCoins(100); });
     // 판을 한 번 시작해 기본 도구를 지급받는다 (실제로는 판을 깨야 여기까지 오므로 늘 갖고 있다)
     await pg.click('[data-testid="play"]');
     await pg.waitForSelector('[data-testid="intro"]');
@@ -1061,18 +1061,18 @@ try {
     assert((await pg.locator('[data-testid="stage-13"]').count()) === 0, 'tapping the gated area explains the gate instead of opening it');
     await pg.click('[data-testid="gate-upgrade"]');
     await pg.waitForSelector('[data-testid="upgrade-cloth"]');
-    assert((await pg.locator('[data-testid="lv-cloth"]').innerText()) === 'Lv.1' && /100/.test(await pg.locator('[data-testid="upgrade-cloth"]').innerText()), 'shop offers the first cloth upgrade for 100 coins');
+    assert((await pg.locator('[data-testid="lv-cloth"]').innerText()) === 'Lv.1' && /30/.test(await pg.locator('[data-testid="upgrade-cloth"]').innerText()), 'shop offers the first cloth upgrade for 30 coins');
     const power1 = await pg.evaluate(() => window.__sparkle.itemSpec('cloth').power);
     await pg.click('[data-testid="upgrade-cloth"]');
     await pg.waitForFunction(() => document.querySelector('[data-testid="lv-cloth"]')?.textContent === 'Lv.2');
     const power2 = await pg.evaluate(() => window.__sparkle.itemSpec('cloth').power);
-    assert((await pg.evaluate(() => window.__sparkle.coins())) === 300 && power2 > power1, `upgrading costs 100 coins and makes the cloth stronger (${power1} → ${power2})`);
-    assert(/250/.test(await pg.locator('[data-testid="upgrade-cloth"]').innerText()), 'the next level costs more (250)');
+    assert((await pg.evaluate(() => window.__sparkle.coins())) === 70 && power2 > power1, `upgrading costs 30 coins and makes the cloth stronger (${power1} → ${power2})`);
+    assert(/60/.test(await pg.locator('[data-testid="upgrade-cloth"]').innerText()), 'the next level costs more (60)');
     await pg.click('[data-testid="upgrade-cloth"]');
     await pg.waitForFunction(() => document.querySelector('[data-testid="lv-cloth"]')?.textContent === 'Lv.3');
     await pg.click('[data-testid="upgrade-cloth"]');
     await pg.waitForTimeout(200);
-    assert((await pg.locator('[data-testid="lv-cloth"]').innerText()) === 'Lv.3' && (await pg.evaluate(() => window.__sparkle.coins())) === 50, 'an upgrade you cannot afford changes nothing');
+    assert((await pg.locator('[data-testid="lv-cloth"]').innerText()) === 'Lv.3' && (await pg.evaluate(() => window.__sparkle.coins())) === 10, 'an upgrade you cannot afford changes nothing');
     await pg.screenshot({ path: resolve(shots, '12-upgrades.png') });
     // 별을 채우면 관문이 열린다
     await pg.evaluate(() => window.__sparkle.setUnlocked(13, 2));
@@ -1238,7 +1238,7 @@ try {
     await pb.evaluate(() => { document.querySelector('.modal__card').scrollTop = 120; });
     await pb.click('[data-buy-booster="bomb"]');
     await pb.waitForTimeout(200);
-    assert(/10\s*\/\s*120/.test(await pb.locator('.toast--warn').first().innerText()), 'a purchase without enough coins says how many coins are missing');
+    assert(/10\s*\/\s*40/.test(await pb.locator('.toast--warn').first().innerText()), 'a purchase without enough coins says how many coins are missing');
     await pb.evaluate(() => { window.__sparkle.setCoins(500); document.querySelectorAll('.toast').forEach((x) => x.remove()); });
     const scrollBefore = await pb.evaluate(() => document.querySelector('.modal__card').scrollTop);
     await pb.click('[data-buy-booster="bomb"]');
@@ -1264,7 +1264,7 @@ try {
     await pb.screenshot({ path: resolve(shots, 'invite-home.png') });
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 20, 'sharing pays +20 coins');
+    assert((await coins()) === c0, 'sharing alone pays nothing — coins come when the friend confirms (since 2026-12-06)');
     // 공유가 실패하면 아무 반응 없이 끝나지 않고 안내가 뜬다 (다음 날로 넘겨 다시 누를 수 있게 한 뒤, 모든 공유 수단을 막는다)
     {
       const cf = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: false });
@@ -1285,7 +1285,7 @@ try {
       assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'nothing is paid until the message is copied');
       await pf.click('[data-testid="share-copy"]');
       await pf.waitForTimeout(300);
-      assert((await pf.evaluate(() => window.__sparkle.coins())) === before + 20, 'copying from the in-app sheet pays the share bonus (clipboard API blocked → legacy copy)');
+      assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'copying from the in-app sheet pays nothing either (clipboard API blocked → legacy copy still works)');
       await pf.evaluate(() => document.querySelectorAll('.toast').forEach((m) => m.remove()));
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
@@ -1293,26 +1293,49 @@ try {
       assert(diag.includes('1.3') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
       await cf.close();
     }
-    assert((await pb.locator('[data-testid="invite-share"]').innerText()).includes('+20'), 'the share button keeps offering +20');
+
     await pb.click('[data-testid="invite-share"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 40, 'a second share on the same day pays again (no daily limit)');
+    assert((await coins()) === c0, 'sharing again still pays nothing');
     await pb.click('[data-testid="invite-code"]');
     await pb.waitForSelector('[data-testid="invite-input"]');
     const mine = await pb.locator('[data-testid="invite-mine"]').innerText();
     await pb.fill('[data-testid="invite-input"]', 'ABC');
     await pb.click('[data-testid="invite-ok"]');
-    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).length > 0 && (await coins()) === c0 + 40, 'a wrong code is rejected with a message');
+    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).length > 0 && (await coins()) === c0, 'a wrong code is rejected with a message');
     await pb.fill('[data-testid="invite-input"]', mine);
     await pb.click('[data-testid="invite-ok"]');
-    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).includes('own') && (await coins()) === c0 + 40, 'my own code is rejected');
+    assert((await pb.locator('[data-testid="invite-msg"]').innerText()).includes('own') && (await coins()) === c0, 'my own code is rejected');
     let friend = mine;
     while (friend === mine) friend = await pb.evaluate(() => window.__sparkle.inviteCode());
     await pb.fill('[data-testid="invite-input"]', friend.toLowerCase());
     await pb.click('[data-testid="invite-ok"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === c0 + 140, 'a friend code pays +100 coins');
-    assert((await pb.locator('[data-testid="invite-code"]').count()) === 0, 'the code entry disappears once used');
+    assert((await coins()) === c0 + 100, 'a friend code pays +100 coins');
+    const myConfirm = await pb.locator('[data-testid="confirm-code"]').innerText();
+    assert(myConfirm.length === 10 && myConfirm.startsWith(mine), 'after entering a friend code, a confirmation code to send back is shown');
+    // 내가 초대한 친구가 확인 코드를 보내 줬다 → +20, 같은 친구는 한 번만, 다음 확인은 1분 간격
+    const mkFriend = async () => { let f = mine; while (f === mine || f === friend) f = await pb.evaluate(() => window.__sparkle.inviteCode()); return f; };
+    const f1 = await mkFriend();
+    const conf1 = await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [mine, f1]);
+    await pb.fill('[data-testid="invite-input"]', conf1.toLowerCase());
+    await pb.click('[data-testid="invite-ok"]');
+    await pb.waitForTimeout(200);
+    assert((await coins()) === c0 + 120, 'a confirmation code from an invited friend pays +20');
+    await pb.fill('[data-testid="invite-input"]', conf1);
+    await pb.click('[data-testid="invite-ok"]');
+    assert((await coins()) === c0 + 120 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('already'), 'the same friend cannot be counted twice');
+    const wrong = await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [friend, f1]);
+    await pb.fill('[data-testid="invite-input"]', wrong);
+    await pb.click('[data-testid="invite-ok"]');
+    assert((await coins()) === c0 + 120, 'a confirmation code made for someone else is rejected');
+    const f2 = await mkFriend();
+    await pb.fill('[data-testid="invite-input"]', await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [mine, f2]));
+    await pb.click('[data-testid="invite-ok"]');
+    assert((await coins()) === c0 + 120 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('wait'), 'a second confirmation within a minute has to wait');
+    await pb.screenshot({ path: resolve(shots, 'invite-confirm.png') });
+    await pb.click('.modal [data-act="close"]');
+    assert((await pb.locator('[data-testid="invite-code"]').count()) === 1, 'the code entry stays available for more confirmation codes');
 
     const barOf = () => pb.$$eval('.toolbar [data-item]', (els) => els.map((e) => e.getAttribute('data-item')));
     const begin = async () => {
@@ -1341,7 +1364,7 @@ try {
     const c2 = await coins();
     await pb.click('[data-testid="fail-skip"]');
     await begin();
-    assert((await coins()) === c2 - 150, 'skipping costs 150 coins');
+    assert((await coins()) === c2 - 90, 'skipping costs 90 coins');
     assert((await pb.evaluate(() => window.__sparkle.level())) === 31, 'skip opens the next stage');
     assert(!(await barOf()).includes(rentId) || (await pb.evaluate((id) => window.__sparkle.owned?.().includes(id) ?? false, rentId)), 'rented gear does not carry over to another stage');
     const barBefore = (await barOf()).length;
@@ -1380,8 +1403,19 @@ try {
     await pb.screenshot({ path: resolve(shots, 'entry-need-coins.png') });
     await pb.click('[data-testid="need-share"]');
     await pb.waitForTimeout(400);
-    assert((await coins()) === 30, 'sharing from the not-enough-coins screen pays +20');
-    assert((await pb.locator('[data-testid="need-coins"]').count()) === 0, 'the screen closes once there are enough coins');
+    assert((await coins()) === 10 && (await pb.locator('[data-testid="need-coins"]').count()) === 1, 'sharing from the not-enough-coins screen pays nothing by itself');
+    await pb.evaluate(() => document.querySelectorAll('.toast').forEach((m) => m.remove()));
+    await pb.click('[data-testid="need-code"]');
+    await pb.waitForSelector('[data-testid="invite-input"]');
+    const me = await pb.locator('[data-testid="invite-mine"]').innerText();
+    let fr = me;
+    while (fr === me) fr = await pb.evaluate(() => window.__sparkle.inviteCode());
+    await pb.fill('[data-testid="invite-input"]', await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [me, fr]));
+    await pb.click('[data-testid="invite-ok"]');
+    await pb.waitForTimeout(300);
+    assert((await coins()) === 30, 'a friend\'s confirmation code entered from there pays +20');
+    assert((await pb.locator('[data-testid="need-coins"]').count()) === 0, 'the not-enough-coins screen closes once there are enough coins');
+    await pb.click('.modal [data-act="close"]');
     await pb.click('[data-testid="start"]');
     await pb.waitForSelector('[data-testid="canvas"]');
     assert((await coins()) === 0, 'starting a stage costs 30 coins');
@@ -1393,6 +1427,11 @@ try {
     assert((await coins()) === 20, `two stars pay 20 coins (have ${await coins()})`);
     assert((await pb.locator('[data-testid="bonus-challenge"], [data-testid="bonus-streak"], [data-testid="bonus-combo"]').count()) === 0, 'no multiplier or streak bonus lines are shown under the flat star reward');
     await pb.screenshot({ path: resolve(shots, 'entry-result.png') });
+    // 광고가 없을 때는 광고 버튼을 숨긴다
+    assert(await pb.locator('[data-testid="double"]').isVisible(), 'the watch-ad button shows while ads are available');
+    await pb.evaluate(() => document.documentElement.setAttribute('data-no-ads', ''));
+    assert(!(await pb.locator('[data-testid="double"]').isVisible()) && (await pb.locator('[data-testid="to-menu"]').isVisible()), 'when no ad can be served the watch-ad button is hidden and the other buttons stay');
+    await pb.evaluate(() => document.documentElement.removeAttribute('data-no-ads'));
     // 연습 판(1~4)은 무료
     await pb.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
     const before = await coins();

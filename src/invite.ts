@@ -1,13 +1,13 @@
 // 친구 추천 — 서버 없이 되는 범위만.
-//  1) 공유 보너스: 공유 창(카카오톡·WhatsApp·문자…)을 열어 보내면 그때마다 코인.
-//     운영자 결정(2026-12-06): 한 번에 20코인, 하루 횟수 제한 없음 (전에는 하루 1회 50코인).
-//     실제로 보냈는지는 앱이 알 수 없다.
-//  2) 초대 코드: 공유 글에 내 코드가 들어가고, 받은 친구가 입력하면 친구가 코인을 받는다(설치당 1회).
-//     코드는 끝자리 검사 문자로 오타만 걸러 낸다. 초대한 사람 보상은 서버가 있어야 해서 없다.
-import { todayKey } from './economy';
+//  1) 초대 코드: 공유 글에 내 코드가 들어가고, 받은 친구가 입력하면 친구가 코인을 받는다(설치당 1회).
+//  2) 확인 코드 (운영자 결정 2026-12-06): 공유만으로는 코인을 주지 않는다 — 실제로 보냈는지 알 수 없어
+//     "복사"만 눌러도 코인이 들어왔기 때문이다. 친구가 내 코드를 입력하면 친구 화면에 확인 코드가 나오고,
+//     친구가 그것을 보내 주어 내가 입력하면 그때 SHARE_COINS 를 받는다. 친구 한 명당 한 번, 인원 제한 없음.
+//     확인 코드 = 친구 코드 7자 + (내 코드·친구 코드로 만든) 검사 3자 → 서버 없이 내 기기에서 맞는지 확인한다.
+//     (앱을 뜯어 보면 지어낼 수 있다. 자동으로, 지어낼 수 없게 하려면 서버가 필요하다.)
 import type { Store } from './storage';
 
-/** 공유 보너스 (공유할 때마다, 횟수 제한 없음) */
+/** 친구가 확인해 줄 때마다 받는 코인 (친구 한 명당 한 번, 인원 제한 없음) */
 export const SHARE_COINS = 20;
 /** 초대 코드를 입력한 친구가 받는 코인 (설치당 1회) */
 export const INVITE_COINS = 100;
@@ -49,14 +49,6 @@ export function myInviteCode(st: InviteStore, rnd?: () => number): string {
   return st.invite.code;
 }
 
-/** 공유를 마친 뒤 부른다. 공유할 때마다 코인을 주고 받은 수를 돌려준다 */
-export function claimShare(st: InviteStore, today = todayKey()): number {
-  myInviteCode(st);
-  st.invite!.shareDay = today; // 마지막으로 공유한 날 (기록용)
-  st.coins += SHARE_COINS;
-  return SHARE_COINS;
-}
-
 export type RedeemResult = 'ok' | 'invalid' | 'own' | 'used';
 
 /** 친구에게 받은 코드를 입력한다 */
@@ -68,5 +60,65 @@ export function redeemInvite(st: InviteStore, input: string): RedeemResult {
   if (code === mine) return 'own';
   st.invite!.redeemed = code;
   st.coins += INVITE_COINS;
+  return 'ok';
+}
+
+// ---------- 확인 코드 ----------
+const TAG_LEN = 3;
+
+function tagFor(inviter: string, friend: string): string {
+  let h = 2166136261;
+  for (const ch of `${inviter}>${friend}#sparkle`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  let out = '';
+  for (let i = 0; i < TAG_LEN; i++) {
+    out += ALPHABET[h % ALPHABET.length];
+    h = Math.floor(h / ALPHABET.length);
+  }
+  return out;
+}
+
+/** 친구(friend)가 초대한 사람(inviter)에게 돌려보내는 확인 코드 */
+export function confirmCodeFor(inviter: string, friend: string): string {
+  const a = normalizeCode(inviter);
+  const b = normalizeCode(friend);
+  return b + tagFor(a, b);
+}
+
+/** 내가 친구 코드를 입력했다면, 그 친구에게 보내 줄 확인 코드 (아직 입력 전이면 null) */
+export function myConfirmCode(st: InviteStore): string | null {
+  const inviter = st.invite?.redeemed;
+  if (!inviter || !isValidCode(inviter)) return null;
+  return confirmCodeFor(inviter, myInviteCode(st));
+}
+
+export function looksLikeConfirm(input: string): boolean {
+  return normalizeCode(input).length === BODY_LEN + 1 + TAG_LEN;
+}
+
+/** 확인 코드 보상 사이의 간격 (운영자 결정 2026-12-06: 횟수 제한은 없지만 간격을 둔다) */
+export const CONFIRM_GAP_MS = 60_000;
+
+export type ConfirmResult = 'ok' | 'invalid' | 'used' | 'wait';
+
+/** 다음 확인 코드를 넣을 수 있을 때까지 남은 초 (바로 되면 0) */
+export function confirmWaitSec(st: InviteStore, now = Date.now()): number {
+  const last = st.invite?.confirmedAt ?? 0;
+  const left = last + CONFIRM_GAP_MS - now;
+  return left > 0 && left <= CONFIRM_GAP_MS ? Math.ceil(left / 1000) : 0; // 시계가 뒤로 간 기기에서 영영 막히지 않게
+}
+
+/** 친구가 보내 준 확인 코드를 입력한다 — 내 코드로 만든 것이고 처음 보는 친구면 코인을 준다 */
+export function redeemConfirm(st: InviteStore, input: string, now = Date.now()): ConfirmResult {
+  const mine = myInviteCode(st);
+  const c = normalizeCode(input);
+  if (c.length !== BODY_LEN + 1 + TAG_LEN) return 'invalid';
+  const friend = c.slice(0, BODY_LEN + 1);
+  if (!isValidCode(friend) || friend === mine || tagFor(mine, friend) !== c.slice(BODY_LEN + 1)) return 'invalid';
+  const seen = st.invite!.confirmed ?? [];
+  if (seen.includes(friend)) return 'used';
+  if (confirmWaitSec(st, now) > 0) return 'wait';
+  st.invite!.confirmed = [...seen, friend].slice(-500);
+  st.invite!.confirmedAt = now;
+  st.coins += SHARE_COINS;
   return 'ok';
 }

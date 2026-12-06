@@ -6,7 +6,7 @@ import type { Store } from './storage';
 
 export const RENT_COINS = 40;
 export const STAR_RETRY_COINS = 60;
-export const SKIP_COINS = 150;
+export const SKIP_COINS = 90;
 /** 건너뛰기는 같은 판에서 이만큼 실패한 뒤에 나온다 */
 export const SKIP_AFTER_FAILS = 2;
 

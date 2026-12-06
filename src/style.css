@@ -2898,3 +2898,29 @@ body.has-banner .ad-banner {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* 광고가 없을 때는 광고 버튼을 숨긴다 (main.ts syncAdButtons) */
+[data-no-ads] [data-ad] {
+  display: none !important;
+}
+
+/* 코드 입력 화면: 확인 코드 상자 */
+.invite__confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+}
+.invite__code {
+  font-size: 20px;
+  letter-spacing: 0.14em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.invite__msg.is-good {
+  color: #1e8e5a;
+}

@@ -7,7 +7,7 @@ import type { Store } from './storage';
 
 export const MAX_LEVEL = 5;
 /** 다음 단계로 올리는 값: [Lv1→2, Lv2→3, Lv3→4, Lv4→5] */
-export const UPGRADE_COSTS = [100, 250, 500, 1000] as const;
+export const UPGRADE_COSTS = [30, 60, 120, 250] as const;
 /** 단계당 증가율 */
 export const POWER_STEP = 0.12;
 export const RADIUS_STEP = 0.05;

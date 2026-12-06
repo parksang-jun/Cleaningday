@@ -160,3 +160,29 @@ describe('광고를 받지 못했을 때 뒤에서 다시 받기 (2026-11-29 제
     expect(loads).toBe(1);
   });
 });
+
+describe('광고가 없을 때는 광고 버튼을 숨긴다 (운영자 결정 2026-12-06)', () => {
+  it('받는 중에는 숨기지 않고, 받지 못했을 때만 "없음"으로 알린다 — 다시 받으면 되돌린다', async () => {
+    vi.useFakeTimers();
+    try {
+      loadOk = false;
+      const { AdMobAds } = await import('./admob');
+      const ads = new AdMobAds();
+      const changes: boolean[] = [];
+      ads.onRewardedChange = () => changes.push(ads.rewardedUnavailable());
+      expect(ads.rewardedUnavailable()).toBe(false); // 아직 받아 보지 않았다
+      const init = ads.init();
+      await vi.advanceTimersByTimeAsync(2000);
+      await init;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ads.rewardedUnavailable()).toBe(true);
+      loadOk = true;
+      await vi.advanceTimersByTimeAsync(30_000); // 뒤에서 다시 받아 성공
+      expect(ads.rewardedUnavailable()).toBe(false);
+      expect(changes).toEqual([true, false]);
+    } finally {
+      vi.useRealTimers();
+      loadOk = true;
+    }
+  });
+});

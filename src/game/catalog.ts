@@ -256,21 +256,21 @@ export const BASE_TOOLS: Record<ToolId, ToolSpec> = {
   scraper: { id: 'scraper', base: 'scraper', kind: 'tool', families: ['scraper'], radius: 2.0, power: 1.2, effect: flat(1), harms: ['wood', 'paint', 'vinyl', 'fabric'], cost: 0 },
   claybar: { id: 'claybar', base: 'claybar', kind: 'tool', families: ['claybar'], radius: 2.2, power: 1.0, effect: flat(1), harms: [], onlyOn: ['paint', 'glass'], cost: 0 },
   // ---- 프리미엄: 실제로 더 빨리 닦이는 장비 (상점 구매) ----
-  cordlessvac: { id: 'cordlessvac', base: 'cordlessvac', kind: 'tool', families: ['vacuum', 'lintroller'], radius: 5.2, power: 1.8, effect: flat(1), harms: [], cost: 600, premium: true, pro: true },
-  scrubber: { id: 'scrubber', base: 'scrubber', kind: 'tool', families: ['sponge', 'scrubpad', 'tilebrush', 'wheelbrush'], radius: 3.0, power: 2.2, effect: flat(1), harms: ['glass', 'paint', 'vinyl'], cost: 900, premium: true, pro: true },
-  drillbrush: { id: 'drillbrush', base: 'drillbrush', kind: 'tool', families: ['tilebrush', 'deckbrush', 'wheelbrush', 'scrubpad'], radius: 2.8, power: 2.8, effect: flat(1), harms: ['glass', 'paint', 'wood', 'plastic', 'vinyl', 'fabric'], cost: 800, premium: true, pro: true },
+  cordlessvac: { id: 'cordlessvac', base: 'cordlessvac', kind: 'tool', families: ['vacuum', 'lintroller'], radius: 5.2, power: 1.8, effect: flat(1), harms: [], cost: 150, premium: true, pro: true },
+  scrubber: { id: 'scrubber', base: 'scrubber', kind: 'tool', families: ['sponge', 'scrubpad', 'tilebrush', 'wheelbrush'], radius: 3.0, power: 2.2, effect: flat(1), harms: ['glass', 'paint', 'vinyl'], cost: 220, premium: true, pro: true },
+  drillbrush: { id: 'drillbrush', base: 'drillbrush', kind: 'tool', families: ['tilebrush', 'deckbrush', 'wheelbrush', 'scrubpad'], radius: 2.8, power: 2.8, effect: flat(1), harms: ['glass', 'paint', 'wood', 'plastic', 'vinyl', 'fabric'], cost: 200, premium: true, pro: true },
   /**
    * 스팀 — 뜨거운 증기가 세정제 역할: 기름때·얼룩·비누때·유막·곰팡이·스티커 자국을 세정제 없이.
    * 단, 열과 물기에 강한 단단한 표면(타일·도기·스테인리스·금속·유리·돌·벽돌) 전용이다(2026-11-27: 어디에나 통해서 다른 도구를 쓸 이유가 없었다).
    * 나무·페인트·비닐·플라스틱·천에는 상한다. 먼지·엎지른 것은 스팀으로 치우지 못한다. 걸레 겸용도 아니다.
    */
-  steamer: { id: 'steamer', base: 'steamer', kind: 'tool', families: ['steam'], radius: 3.4, power: 2.0, effect: flat(1), harms: ['fabric', 'wood', 'paint', 'vinyl', 'plastic'], cost: 1200, premium: true, pro: true },
+  steamer: { id: 'steamer', base: 'steamer', kind: 'tool', families: ['steam'], radius: 3.4, power: 2.0, effect: flat(1), harms: ['fabric', 'wood', 'paint', 'vinyl', 'plastic'], cost: 300, premium: true, pro: true },
   /**
    * 멜라민 스펀지 — 얼룩·유막·비누때·낙서·스티커 자국을 세정제 없이 갈아 낸다.
    * 미세하게 갈아 내는 것이라 광택·코팅이 있는 표면(페인트·비닐·유리·나무)과 천에는 쓰지 못한다(흠집).
    * 일반 스펀지 겸용도 아니다(2026-11-27: 세제만 바꿔 가며 어디에나 통했다).
    */
-  magiceraser: { id: 'magiceraser', base: 'magiceraser', kind: 'tool', families: ['eraser'], radius: 2.8, power: 1.9, effect: flat(1), harms: ['paint', 'vinyl', 'glass', 'wood', 'fabric'], cost: 500, premium: true, pro: true },
+  magiceraser: { id: 'magiceraser', base: 'magiceraser', kind: 'tool', families: ['eraser'], radius: 2.8, power: 1.9, effect: flat(1), harms: ['paint', 'vinyl', 'glass', 'wood', 'fabric'], cost: 120, premium: true, pro: true },
 };
 
 export const BASE_DETERGENTS: Record<DetergentId, DetergentSpec> = {
@@ -304,8 +304,8 @@ export const BASE_DETERGENTS: Record<DetergentId, DetergentSpec> = {
   /** 식용유 — 타르·스티커 자국을 불려 떼어낸다 (WD-40 과 같은 원리). 패브릭엔 기름 얼룩 */
   cookingoil: { id: 'cookingoil', base: 'cookingoil', kind: 'detergent', family: 'tar', radius: 3.2, soakSec: 24, mult: effect(1, { tar: 0.6 }), chemistry: 'neutral', harms: ['fabric'], dissolves: { tar: 0.012 }, cost: 0 },
   // ---- 프리미엄 세정제 ----
-  heavydegreaser: { id: 'heavydegreaser', base: 'heavydegreaser', kind: 'detergent', family: 'degreaser', radius: 4.8, soakSec: 10, mult: effect(1, { grease: 1.8, stain: 1.3 }), chemistry: 'alkaline', harms: ['wood', 'vinyl', 'fabric'], cost: 400, premium: true, pro: true },
-  limescalegel: { id: 'limescalegel', base: 'limescalegel', kind: 'detergent', family: 'descaler', radius: 4.2, soakSec: 24, mult: effect(1, { scale: 1.8, soap: 1.3 }), chemistry: 'acid', harms: ['stone', 'wood', 'fabric'], dissolves: { scale: 0.025 }, cost: 400, premium: true, pro: true },
+  heavydegreaser: { id: 'heavydegreaser', base: 'heavydegreaser', kind: 'detergent', family: 'degreaser', radius: 4.8, soakSec: 10, mult: effect(1, { grease: 1.8, stain: 1.3 }), chemistry: 'alkaline', harms: ['wood', 'vinyl', 'fabric'], cost: 100, premium: true, pro: true },
+  limescalegel: { id: 'limescalegel', base: 'limescalegel', kind: 'detergent', family: 'descaler', radius: 4.2, soakSec: 24, mult: effect(1, { scale: 1.8, soap: 1.3 }), chemistry: 'acid', harms: ['stone', 'wood', 'fabric'], dissolves: { scale: 0.025 }, cost: 100, premium: true, pro: true },
 };
 
 /**

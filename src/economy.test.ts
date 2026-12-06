@@ -57,13 +57,13 @@ describe('economy', () => {
     const t0 = Date.UTC(2026, 10, 12)
     expect(adFree(st, t0)).toBe(false)
     expect(buyAdFree(st, 'day', t0)).toBe(true)
-    expect(st.coins).toBe(1700)
+    expect(st.coins).toBe(1900) // 1일권 100 (2026-12-06 가격 조정)
     expect(adFree(st, t0 + 23 * 3_600_000)).toBe(true)
     expect(buyAdFree(st, 'week', t0 + 3_600_000)).toBe(true) // 남은 23시간 위에 7일
     expect(st.ads.adFreeUntil).toBe(t0 + 24 * 3_600_000 + 7 * 24 * 3_600_000)
     expect(adFree(st, t0 + 8 * 24 * 3_600_000 + 1)).toBe(false)
-    st.coins = 100
+    st.coins = 99
     expect(buyAdFree(st, 'day', t0)).toBe(false)
-    expect(st.coins).toBe(100)
+    expect(st.coins).toBe(99)
   })
 })

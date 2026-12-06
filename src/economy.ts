@@ -1,5 +1,6 @@
 // 코인 경제 — 코인을 "쓸 곳"과 광고로 "채울 곳"을 한 군데서 정의한다.
 //  (2026-12-06 운영자 결정) 판 시작 30코인 · 클리어 보상 별×10 · 친구 추천 한 번에 20코인(제한 없음) — stageFee.ts · invite.ts
+//  가격도 새 수입에 맞춰 내렸다(운영자 승인 2026-12-06, 대략 예전의 1/3~1/4): 부스터 20~40 · 이어하기 30 · 힌트 10 · 건너뛰기 90 · 프로 장비 100~300 · 강화 30~250 · 광고 제거 100/400/1200 · 광고 보상 30
 //  벌기: 판 클리어(별×10) · 결과 화면 광고로 2배 · 상점 "광고 보고 +80"(하루 5회) · 매일 첫 접속 보너스(연속 접속 가산)
 //  쓰기: 부스터(판 안에서 바로 체감되는 소모품) · 실패 화면 코인 이어하기 · 수첩 힌트(30) · 프로 장비(400~1200, 영구)
 //  광고 접점: 부스터는 코인이 모자라면 "광고 보고 1개"(하루 3회) — 코인이 부족한 순간이 곧 광고를 보는 순간이다.
@@ -18,22 +19,22 @@ export interface BoosterDef {
 }
 
 export const BOOSTERS: Record<BoosterId, BoosterDef> = {
-  time: { id: 'time', icon: '⏱', cost: 60, amount: 20 },
-  bomb: { id: 'bomb', icon: '🫧', cost: 120, amount: 0.2 },
-  scan: { id: 'scan', icon: '🔎', cost: 50, amount: 12 },
-  shield: { id: 'shield', icon: '🛡', cost: 80, amount: 25 },
+  time: { id: 'time', icon: '⏱', cost: 20, amount: 20 },
+  bomb: { id: 'bomb', icon: '🫧', cost: 40, amount: 0.2 },
+  scan: { id: 'scan', icon: '🔎', cost: 20, amount: 12 },
+  shield: { id: 'shield', icon: '🛡', cost: 30, amount: 25 },
 };
 export const BOOSTER_IDS: BoosterId[] = ['time', 'bomb', 'scan', 'shield'];
 
 /** 상점 "광고 보고 코인 받기" */
-export const AD_COINS = 80;
+export const AD_COINS = 30;
 export const AD_COINS_PER_DAY = 5;
 /** 부스터 "광고 보고 1개 받기" 하루 한도 */
 export const AD_BOOSTERS_PER_DAY = 3;
 /** 판 사이 전면 광고 한 번을 코인으로 건너뛰기 */
 export const AD_SKIP_COINS = 40;
 /** 실패 화면: 코인으로 이어하기 (+time 부스터만큼) */
-export const CONTINUE_COINS = 100;
+export const CONTINUE_COINS = 30;
 
 export function todayKey(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -84,9 +85,9 @@ export interface AdFreePass {
   cost: number;
 }
 export const AD_FREE_PASSES: AdFreePass[] = [
-  { id: 'day', hours: 24, cost: 300 },
-  { id: 'week', hours: 24 * 7, cost: 1500 },
-  { id: 'month', hours: 24 * 30, cost: 5000 },
+  { id: 'day', hours: 24, cost: 100 },
+  { id: 'week', hours: 24 * 7, cost: 400 },
+  { id: 'month', hours: 24 * 30, cost: 1200 },
 ];
 export function adFree(st: Store, now = Date.now()): boolean {
   return (st.ads.adFreeUntil ?? 0) > now;

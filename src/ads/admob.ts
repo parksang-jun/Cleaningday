@@ -278,10 +278,12 @@ export class AdMobAds implements AdsProvider {
         this.rewardedReady = true;
         this.retries.rewarded = 0;
         delete this.errs['보상형로드'];
+        this.setRewardedFailed(false);
       } catch (e) {
         this.rewardedReady = false;
         this.note('보상형로드', e);
         track('ads_rewarded_load_error', { message: String(e) });
+        this.setRewardedFailed(true);
         this.scheduleRetry('rewarded');
       }
     });
@@ -350,6 +352,23 @@ export class AdMobAds implements AdsProvider {
 
   rewardedReadyNow(): boolean {
     return this.rewardedReady;
+  }
+
+  /** 마지막 요청이 실패해서 지금 보여 줄 광고가 없다 (처음 받는 중일 때는 거짓 — 버튼을 성급히 숨기지 않는다) */
+  private rewardedFailed = false;
+  onRewardedChange: (() => void) | null = null;
+
+  rewardedUnavailable(): boolean {
+    return !this.rewardedReady && this.rewardedFailed;
+  }
+
+  private lastUnavailable = false;
+  private setRewardedFailed(failed: boolean): void {
+    this.rewardedFailed = failed;
+    const now = this.rewardedUnavailable();
+    if (now === this.lastUnavailable) return;
+    this.lastUnavailable = now;
+    this.onRewardedChange?.();
   }
 
   async showRewarded(): Promise<boolean> {
