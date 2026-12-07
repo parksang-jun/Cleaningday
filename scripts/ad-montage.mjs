@@ -4,7 +4,8 @@
 //   { "lang": "ko",
 //     "scenes": [ { "area": "living", "stage": 1, "steps": "cloth", "caption": "먼지? 한 번에 쓱", "say": "먼지는 한 번에 쓱.", "take": 5, "from": "start" } ],
 //     "end": { "title": "싹싹 클린", "sub": "App Store 에서 검색", "say": "싹싹 클린. 지금 앱스토어에서 만나 보세요." } }
-//   take: 그 장면을 몇 초 쓸지(나레이션이 더 길면 그만큼 늘어난다) · from: "start"(더러운 화면부터) 또는 "end"(반짝 결과까지)
+//   take: 그 장면을 몇 초 쓸지(나레이션이 더 길면 그만큼 늘어난다) · from: "start"(더러운 화면부터), "end"(반짝 결과까지)
+//   또는 숫자(녹화 시작부터 몇 초째부터 — 닦이는 양이 적은 앞부분을 건너뛴다. 빨리 감기 전 녹화 기준 초. 너무 크면 끝에 맞춘다)
 //   photo: 사진 장면 — 게임 화면 대신 사진 한 장(저장소 기준 경로)을 천천히 당겨 보여 준다. caption·say·take·zoom('in'|'out')·note(작은 안내 글)
 //   speed: 빨리 감기 배율(1~4, 기본 1) — 화면 구석에 x3 처럼 표시된다
 //   say: 나레이션(한국어·영어 — scripts/ad-voice.py). 비우면 그 장면은 게임 소리만.
@@ -15,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { fromError, sceneCut } from './ad-cut.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const arg = (k, d) => {
@@ -24,6 +26,11 @@ const arg = (k, d) => {
 const spec = JSON.parse(readFileSync(resolve(root, arg('spec')), 'utf8'));
 const OUT = resolve(root, arg('out', 'screenshots/ad-montage.mp4'));
 const LANG = spec.lang || 'ko';
+// 틀린 from 은 녹화(장면당 수십 초)를 시작하기 전에 알린다
+spec.scenes.forEach((sc, i) => {
+  const err = sc.photo ? null : fromError(sc.from);
+  if (err) throw new Error(`장면 ${i + 1}: ${err}`);
+});
 const tmp = mkdtempSync(resolve(tmpdir(), 'ad-montage-'));
 const GAME_VOL = 0.32; // 나레이션이 깔릴 때 게임 소리 크기
 const ENC = ['-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'];
@@ -99,10 +106,7 @@ try {
     const voice = narrate(sc.say, `say${n}`);
     const want = Math.max(sc.take ?? 5, voice ? seconds(voice) + 0.7 : 0);
     // speed: 빨리 감기 배율(1~4). 어려운 판은 녹화가 사람보다 느려서, 빨리 감아야 닦이는 모습이 보인다. 화면에 배율을 표시한다
-    const sp = Math.min(4, Math.max(1, sc.speed ?? 1));
-    const len = Math.min(want, info.seconds / sp);
-    const src = len * sp;
-    const ss = sc.from === 'end' ? Math.max(0, info.seconds - src) : 0;
+    const { sp, len, src, ss } = sceneCut({ recorded: info.seconds, want, speed: sc.speed, from: sc.from });
     const out = resolve(tmp, `scene${n}.mp4`);
     const tag = sp > 1 ? `,drawtext=text='x${sp}':fontcolor=white:fontsize=34:x=w-tw-36:y=h-th-40:box=1:boxcolor=black@0.45:boxborderw=12` : '';
     const fade = `${sp > 1 ? `setpts=PTS/${sp},` : ''}fade=t=in:st=0:d=0.2,fade=t=out:st=${(len - 0.2).toFixed(2)}:d=0.2${tag}`;
@@ -113,7 +117,7 @@ try {
       ff(['-ss', ss.toFixed(2), '-t', src.toFixed(2), '-i', raw, '-filter_complex', `[0:v]${fade}[v];[0:a]${tempo}anull[a]`, '-map', '[v]', '-map', '[a]', '-t', len.toFixed(2), ...ENC], out);
     }
     parts.push(out);
-    report.push({ scene: n, area: sc.area, stage: sc.stage, seconds: Number(len.toFixed(1)), finished: info.finished, sound: info.sound, narration: !!voice });
+    report.push({ scene: n, area: sc.area, stage: sc.stage, seconds: Number(len.toFixed(1)), from: Number(ss.toFixed(1)), finished: info.finished, sound: info.sound, narration: !!voice });
   }
 
   if (spec.end) {
