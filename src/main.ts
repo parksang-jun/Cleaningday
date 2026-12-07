@@ -35,7 +35,7 @@ import { applyUpgrade, buyUpgrade, upgradeCost, upgradeGain, upgradeLevel } from
 import { allAreas, areaGate, areaOf, starsShort, totalStars } from './game/gates';
 import { leaderboard, rankScore } from './leaderboard';
 import { shareWith, type ShareOutcome, type ShareWays } from './share';
-import { confirmCodeFor, confirmWaitSec, INVITE_COINS, looksLikeConfirm, myConfirmCode, myInviteCode, newInviteCode, redeemConfirm, redeemInvite, SHARE_COINS } from './invite';
+import { confirmCodeFor, confirmWaitSec, INVITE_COINS, INVITE_PAGE, inviteUrl, looksLikeConfirm, myConfirmCode, myInviteCode, newInviteCode, redeemConfirm, redeemInvite, SHARE_COINS } from './invite';
 import { entryFee, payEntry, stageReward } from './stageFee';
 import { canOfferSkip, RENT_COINS, SKIP_COINS, skipStage, spend, STAR_RETRY_COINS } from './coinUse';
 import { COMEBACK_COINS, ATTENDANCE, attendanceIndex, attendanceReward, CHEST_COINS, chestReady, claimChest, claimMission, MISSION_COINS, missionDone, missionProgress, MISSIONS, missions, recordClear, recordVisit, type MissionId } from './retention';
@@ -176,8 +176,8 @@ function bindTipLinks(root: HTMLElement) {
 }
 
 // ---------- 친구 추천: 공유 보너스 + 초대 코드 (invite.ts) ----------
-/** 공유 글에 넣는 주소 — 스토어 주소가 정해지면 VITE_SHARE_URL 로 바꾼다 */
-const SHARE_URL: string = import.meta.env.VITE_SHARE_URL || 'https://parksang-jun.github.io/Cleaningday/';
+/** 초대 안내 페이지 주소 (기본: docs/invite). 다른 주소로 바꾸려면 VITE_SHARE_URL */
+const SHARE_BASE: string = import.meta.env.VITE_SHARE_URL || INVITE_PAGE;
 
 function inviteCardHtml(): string {
   return `
@@ -258,7 +258,7 @@ function afterShare(via: string, kind: 'invite' | 'confirm') {
  * (12-06 제보: 공유가 안 됨. 기기의 공유 창에 기대지 않는 길을 하나 둔다.)
  */
 function openShareSheet(text: string, kind: 'invite' | 'confirm') {
-  const full = kind === 'invite' ? `${text} ${SHARE_URL}` : text;
+  const full = text;
   modal(
     `<h2>${esc(t('inviteTitle'))}</h2>
     <p class="muted small">${esc(t('inviteManual'))}</p>
@@ -301,7 +301,7 @@ async function sendToFriend(text: string, kind: 'invite' | 'confirm') {
   sharing = true;
   try {
     track(`${kind}_share_open`, {});
-    const res = await openShare(text, kind === 'invite' ? SHARE_URL : '');
+    const res = await openShare(text, ''); // 주소는 글 안에 들어 있다 — 따로 보내면 말풍선이 둘로 나뉜다
     if (!res.ok) {
       if (res.reason === 'failed') {
         lastShareError = res.error;
@@ -320,7 +320,8 @@ async function sendToFriend(text: string, kind: 'invite' | 'confirm') {
 async function shareGame() {
   const code = myInviteCode(getStore());
   persist();
-  await sendToFriend(t('inviteMessage', { code, f: INVITE_COINS }), 'invite');
+  // 짧은 한 줄 + 주소 하나 — 받는 쪽에서는 그림이 있는 미리보기 카드로 보인다 (코드는 주소에 들어 있다)
+  await sendToFriend(`${t('inviteMessage', { f: INVITE_COINS })}\n${inviteUrl(code, getLang(), SHARE_BASE)}`, 'invite');
 }
 
 /** 기기에서 바로 보는 진단 정보 (설정 > 문제 진단) — 광고·공유가 안 될 때 화면을 찍어 보내면 원인을 알 수 있다 */

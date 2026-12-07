@@ -7,8 +7,20 @@
 //     (앱을 뜯어 보면 지어낼 수 있다. 자동으로, 지어낼 수 없게 하려면 서버가 필요하다.)
 import type { Store } from './storage';
 
-/** 친구가 확인해 줄 때마다 받는 코인 (친구 한 명당 한 번, 인원 제한 없음) */
-export const SHARE_COINS = 20;
+/** 친구가 확인해 줄 때마다 받는 코인 (친구 한 명당 한 번, 인원 제한 없음) — 운영자 결정 2026-12-08: 20 → 100 */
+export const SHARE_COINS = 100;
+
+/** 초대 안내 페이지 (docs/invite) — 카카오톡 등에서 그림·제목이 있는 미리보기 카드로 보인다 */
+export const INVITE_PAGE = 'https://parksang-jun.github.io/Cleaningday/invite/';
+
+/**
+ * 친구에게 보내는 주소. 초대 코드는 글이 아니라 주소(?c=)에 넣는다 —
+ * "코드 ○○○ 넣어" 같은 글이 피싱 문자처럼 보인다는 의견(2026-12-08)이 있었다. 코드는 안내 페이지가 보여 준다.
+ */
+export function inviteUrl(code: string, lang: string, base: string = INVITE_PAGE): string {
+  const root = base.endsWith('/') ? base : `${base}/`;
+  return `${root}${lang === 'ko' ? '' : 'en/'}?c=${encodeURIComponent(normalizeCode(code))}`;
+}
 /** 초대 코드를 입력한 친구가 받는 코인 (설치당 1회) */
 export const INVITE_COINS = 100;
 

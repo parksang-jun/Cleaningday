@@ -1281,7 +1281,9 @@ try {
       const before = await pf.evaluate(() => window.__sparkle.coins());
       await pf.click('[data-testid="invite-share"]');
       await pf.waitForSelector('[data-testid="share-text"]');
-      assert((await pf.locator('[data-testid="share-text"]').innerText()).includes('http'), 'when the system share sheet cannot open, an in-app sheet shows the invite message');
+      const shareText = await pf.locator('[data-testid="share-text"]').innerText();
+      assert(/\/invite\/en\/\?c=[2-9A-Z]{7}/.test(shareText), `when the system share sheet cannot open, an in-app sheet shows the invite message with the invite link (${shareText.split('\n').pop()})`);
+      assert(!/enter my code/i.test(shareText) && shareText.split('\n').length === 2, 'the invite message is one short line plus one link — no "enter my code" text');
       assert((await pf.evaluate(() => window.__sparkle.coins())) === before, 'nothing is paid until the message is copied');
       await pf.click('[data-testid="share-copy"]');
       await pf.waitForTimeout(300);
@@ -1321,18 +1323,18 @@ try {
     await pb.fill('[data-testid="invite-input"]', conf1.toLowerCase());
     await pb.click('[data-testid="invite-ok"]');
     await pb.waitForTimeout(200);
-    assert((await coins()) === c0 + 120, 'a confirmation code from an invited friend pays +20');
+    assert((await coins()) === c0 + 200, 'a confirmation code from an invited friend pays +100');
     await pb.fill('[data-testid="invite-input"]', conf1);
     await pb.click('[data-testid="invite-ok"]');
-    assert((await coins()) === c0 + 120 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('already'), 'the same friend cannot be counted twice');
+    assert((await coins()) === c0 + 200 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('already'), 'the same friend cannot be counted twice');
     const wrong = await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [friend, f1]);
     await pb.fill('[data-testid="invite-input"]', wrong);
     await pb.click('[data-testid="invite-ok"]');
-    assert((await coins()) === c0 + 120, 'a confirmation code made for someone else is rejected');
+    assert((await coins()) === c0 + 200, 'a confirmation code made for someone else is rejected');
     const f2 = await mkFriend();
     await pb.fill('[data-testid="invite-input"]', await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [mine, f2]));
     await pb.click('[data-testid="invite-ok"]');
-    assert((await coins()) === c0 + 120 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('wait'), 'a second confirmation within a minute has to wait');
+    assert((await coins()) === c0 + 200 && (await pb.locator('[data-testid="invite-msg"]').innerText()).includes('wait'), 'a second confirmation within a minute has to wait');
     await pb.screenshot({ path: resolve(shots, 'invite-confirm.png') });
     await pb.click('.modal [data-act="close"]');
     assert((await pb.locator('[data-testid="invite-code"]').count()) === 1, 'the code entry stays available for more confirmation codes');
@@ -1413,18 +1415,18 @@ try {
     await pb.fill('[data-testid="invite-input"]', await pb.evaluate(([a, b]) => window.__sparkle.confirmCode(a, b), [me, fr]));
     await pb.click('[data-testid="invite-ok"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === 30, 'a friend\'s confirmation code entered from there pays +20');
+    assert((await coins()) === 110, 'a friend\'s confirmation code entered from there pays +100');
     assert((await pb.locator('[data-testid="need-coins"]').count()) === 0, 'the not-enough-coins screen closes once there are enough coins');
     await pb.click('.modal [data-act="close"]');
     await pb.click('[data-testid="start"]');
     await pb.waitForSelector('[data-testid="canvas"]');
-    assert((await coins()) === 0, 'starting a stage costs 30 coins');
+    assert((await coins()) === 80, 'starting a stage costs 30 coins');
     await pb.evaluate(() => { document.querySelectorAll('.modal,.toast').forEach((m) => m.remove()); window.__sparkle.holdPressure(true); });
     // 목표시간을 넘겨 끝내면 별 2개 → 20코인
     await pb.evaluate(() => { const k = window.__sparkle; k.session().time = k.timing().parSec + 1; k.clearAll(); });
     await pb.waitForSelector('[data-testid="result"]');
     await pb.waitForTimeout(300);
-    assert((await coins()) === 20, `two stars pay 20 coins (have ${await coins()})`);
+    assert((await coins()) === 100, `two stars pay 20 coins (have ${await coins()})`);
     assert((await pb.locator('[data-testid="bonus-challenge"], [data-testid="bonus-streak"], [data-testid="bonus-combo"]').count()) === 0, 'no multiplier or streak bonus lines are shown under the flat star reward');
     await pb.screenshot({ path: resolve(shots, 'entry-result.png') });
     // 광고가 없을 때는 광고 버튼을 숨긴다

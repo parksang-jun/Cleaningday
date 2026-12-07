@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIRM_GAP_MS, confirmWaitSec, INVITE_COINS, isValidCode, looksLikeConfirm, myConfirmCode, myInviteCode, newInviteCode, normalizeCode, redeemConfirm, redeemInvite, SHARE_COINS } from './invite';
+import { CONFIRM_GAP_MS, confirmWaitSec, INVITE_COINS, inviteUrl, isValidCode, looksLikeConfirm, myConfirmCode, myInviteCode, newInviteCode, normalizeCode, redeemConfirm, redeemInvite, SHARE_COINS } from './invite';
 import type { Store } from './storage';
 
 const fresh = (): Pick<Store, 'coins' | 'invite'> => ({ coins: 0 });
@@ -58,7 +58,7 @@ describe('친구 확인 코드 (운영자 결정 2026-12-06: 친구가 확인해
     expect(looksLikeConfirm(confirm)).toBe(true);
     expect(redeemConfirm(me, confirm.toLowerCase())).toBe('ok');
     expect(me.coins).toBe(SHARE_COINS);
-    expect(SHARE_COINS).toBe(20);
+    expect(SHARE_COINS).toBe(100); // 운영자 결정 2026-12-08
   });
 
   it('같은 친구의 확인 코드는 한 번만 받는다 — 다른 친구는 또 받는다', () => {
@@ -67,7 +67,7 @@ describe('친구 확인 코드 (운영자 결정 2026-12-06: 친구가 확인해
     const confirm = myConfirmCode(friend)!;
     expect(redeemConfirm(me, confirm)).toBe('ok');
     expect(redeemConfirm(me, confirm)).toBe('used');
-    expect(me.coins).toBe(20);
+    expect(me.coins).toBe(SHARE_COINS);
     const other = fresh();
     myInviteCode(other, seq(0.3, 0.3, 0.7, 0.7, 0.1, 0.9));
     redeemInvite(other, mine);
@@ -75,9 +75,9 @@ describe('친구 확인 코드 (운영자 결정 2026-12-06: 친구가 확인해
     // 간격(운영자 결정): 다른 친구의 코드라도 1분 안에는 받지 못하고, 지나면 받는다
     expect(redeemConfirm(me, myConfirmCode(other)!, t0 + 30_000)).toBe('wait');
     expect(confirmWaitSec(me, t0 + 30_000)).toBe(30);
-    expect(me.coins).toBe(20);
+    expect(me.coins).toBe(SHARE_COINS);
     expect(redeemConfirm(me, myConfirmCode(other)!, t0 + CONFIRM_GAP_MS)).toBe('ok');
-    expect(me.coins).toBe(40);
+    expect(me.coins).toBe(SHARE_COINS * 2);
   });
 
   it('남의 코드로 만든 확인 코드·지어낸 코드·내 코드로는 받지 못한다', () => {
@@ -94,6 +94,27 @@ describe('친구 확인 코드 (운영자 결정 2026-12-06: 친구가 확인해
   it('제보 재현(12-06): 공유 창에서 복사만 반복해도 코인이 들어오던 길이 없다 — 공유만으로는 코인이 늘지 않는다', async () => {
     const mod = await import('./invite');
     expect('claimShare' in mod).toBe(false);
+  });
+});
+
+describe('초대 주소 (2026-12-08: 코드를 글이 아니라 주소에 넣는다)', () => {
+  it('한국어는 초대 페이지, 그 밖의 언어는 영어 페이지로 가고 코드는 ?c= 에 들어간다', () => {
+    expect(inviteUrl('9sp6qts', 'ko')).toBe('https://parksang-jun.github.io/Cleaningday/invite/?c=9SP6QTS');
+    expect(inviteUrl('9SP6QTS', 'en')).toBe('https://parksang-jun.github.io/Cleaningday/invite/en/?c=9SP6QTS');
+    expect(inviteUrl('9SP6QTS', 'ja')).toContain('/invite/en/?c=');
+    expect(inviteUrl('9SP6QTS', 'ko', 'https://example.test/x')).toBe('https://example.test/x/?c=9SP6QTS');
+  });
+
+  it('안내 페이지가 그 주소의 코드를 읽어 보여 주고, 미리보기 카드 정보(og)를 갖고 있다', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const [file, img] of [['docs/invite/index.html', 'og-ko.jpg'], ['docs/invite/en/index.html', 'og-en.jpg']] as const) {
+      const html = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      expect(html).toContain(`property="og:image" content="https://parksang-jun.github.io/Cleaningday/invite/${img}"`);
+      expect(html).toContain('property="og:title"');
+      expect(html).toContain("get('c')");
+      expect(html).toContain('https://apps.apple.com/app/id6834722364');
+      expect(html).not.toMatch(/@gmail\.com/); // 개인 메일이 공개 페이지에 들어가지 않게
+    }
   });
 });
 
