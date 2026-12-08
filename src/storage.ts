@@ -23,6 +23,8 @@ export interface Settings {
   /** 복귀 알림(앱 전용): 켬/끔, 권한을 이미 물어봤나 */
   notify?: boolean;
   notifyAsked?: boolean;
+  /** 운영자·테스터 기기: 실제 광고 대신 구글 테스트 광고만 받는다 (설정 > 문제 진단에서 진단 글을 5번 눌러 켠다). 무효 클릭 방지 */
+  adTestDevice?: boolean;
 }
 
 /** 쇼호스트 전역 설정 (운영자 모드에서 편집) */
@@ -202,6 +204,9 @@ export function persist(): void {
 }
 
 export function resetStore(): void {
+  // 진행을 지워도 '테스트 광고만' 표시는 남긴다 — 조용히 풀리면 운영자 기기가 다시 실제 광고를 받는다
+  const adTestDevice = cache.settings.adTestDevice;
   cache = structuredClone(DEFAULTS);
+  if (adTestDevice) cache.settings.adTestDevice = true;
   persist();
 }

@@ -336,9 +336,25 @@ function openDiagnostics() {
   modal(
     `<h2>${esc(t('diagTitle'))}</h2>
     <pre class="diag" data-testid="diag">${esc(text)}</pre>
+    <div data-testid="diag-own" hidden>
+      <label class="setting"><span>${esc(t('diagTestAds'))}</span><input type="checkbox" data-testid="diag-test-ads" ${getStore().settings.adTestDevice ? 'checked' : ''}></label>
+      <p class="small">${esc(t('diagTestAdsNote'))}</p>
+    </div>
     <div class="btn-row"><button class="btn btn--primary" data-act="copy">${t('diagCopy')}</button><button class="btn" data-act="close">${t('close')}</button></div>`,
     (root, close) => {
       root.querySelector('[data-act="close"]')!.addEventListener('click', close);
+      // 운영자·테스터용: 진단 글을 5번 누르면 '이 기기는 테스트 광고만' 스위치가 나온다 (일반 사용자 눈에는 안 띄게)
+      const own = root.querySelector<HTMLElement>('[data-testid="diag-own"]')!;
+      let taps = 0;
+      if (getStore().settings.adTestDevice) own.hidden = false;
+      root.querySelector('[data-testid="diag"]')!.addEventListener('click', () => {
+        if (++taps >= 5) own.hidden = false;
+      });
+      root.querySelector<HTMLInputElement>('[data-testid="diag-test-ads"]')!.addEventListener('change', (e) => {
+        getStore().settings.adTestDevice = (e.target as HTMLInputElement).checked || undefined;
+        persist();
+        toast(esc(t('diagTestAdsRestart')));
+      });
       root.querySelector('[data-act="copy"]')!.addEventListener('click', () => {
         void navigator.clipboard?.writeText(text).then(() => toast(esc(t('diagCopied')), 'good'), () => undefined);
       });
