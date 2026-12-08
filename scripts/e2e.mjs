@@ -1447,6 +1447,62 @@ try {
     await cb.close();
   }
 
+  // 일본어 기기에서도 판에 들어가 닦고 끝낼 수 있다 — 11-17 스토어 캡처가 일본어에서만 두 번째 장면(거실 5판)에서 멈춘 일의 재현·회귀 방지.
+  // 나머지 e2e 는 전부 영어(en-US)라 일본어로 실제 판을 도는 검사가 없었다.
+  {
+    const cj = await browser.newContext({ ...phone, locale: 'ja-JP', hasTouch: false });
+    const pj = await cj.newPage();
+    pj.on('pageerror', (e) => errors.push(`[ja] ${e}`));
+    await pj.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    // 판 시작 30코인(1.3부터) — 네 판을 돌 만큼 코인을 넣어 둔다
+    await pj.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+    await pj.waitForTimeout(400);
+    assert((await pj.evaluate(() => document.documentElement.lang)) === 'ja', 'a ja-JP device opens the game in Japanese');
+    const enterJa = async (area, stage) => {
+      await pj.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pj.click(`[data-testid="area-${area}"]`);
+      await pj.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pj.click(`[data-testid="stage-${stage}"]`);
+      await pj.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      assert(/[぀-ヿ]/.test(await pj.locator('[data-testid="intro"]').innerText()), `ja: stage ${stage} intro is written in Japanese (kana)`);
+      await pj.click('[data-testid="start"]');
+      await pj.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pj.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      return pj.locator('[data-testid="canvas"]').boundingBox();
+    };
+    // 스토어 캡처와 같은 순서: 거실 5판(시간이 지나면 진흙이 더 떨어지는 판) → 주방 25판 → 차 73판 → 정원 60판 결과 화면
+    for (const [area, stage] of [['living', 5], ['kitchen', 25], ['exterior', 73]]) {
+      const box = await enterJa(area, stage);
+      if (stage === 5) await pj.waitForTimeout(4000);
+      // 시계는 첫 효과(실제로 닦인 순간)부터 흐른다 — 듣는 도구를 찾을 때까지 도구 칸을 하나씩 눌러 문지른다(스토어 캡처 스크립트와 같은 방식)
+      const ids = await pj.$$eval('.toolbar [data-item]', (els) => els.map((e) => e.getAttribute('data-item')));
+      const r0 = await pj.evaluate(() => window.__sparkle.session().remaining);
+      let used = null;
+      for (const id of ids) {
+        await pj.evaluate(() => document.querySelectorAll('.modal,.toast').forEach((m) => m.remove()));
+        await pj.click(`[data-item="${id}"]`);
+        await pj.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+        await pj.mouse.down();
+        for (let k = 0; k <= 30; k++) { await pj.mouse.move(box.x + box.width * (0.3 + 0.4 * (k % 2)), box.y + box.height * (0.3 + (0.4 * k) / 30)); await pj.waitForTimeout(10); }
+        await pj.mouse.up();
+        await pj.waitForTimeout(200);
+        if (await pj.evaluate(() => window.__sparkle.session().engaged)) { used = id; break; }
+      }
+      const t1 = await pj.evaluate(() => window.__sparkle.session().time);
+      await pj.waitForTimeout(500);
+      const st = await pj.evaluate(() => ({ time: window.__sparkle.session().time, remaining: window.__sparkle.session().remaining, paused: window.__sparkle.paused() }));
+      assert(used !== null && st.remaining < r0, `ja: stage ${stage} gets cleaned with one of its tools (${used ?? 'none of ' + ids.join('/')}, dirt ${r0} → ${st.remaining})`);
+      const done = (await pj.locator('[data-testid="result"]').count()) > 0; // 한 번에 다 닦여 끝났으면 시계가 서는 게 맞다
+      assert(!st.paused && (st.time > t1 || done) && (await fpsOf(pj)) > 5, `ja: stage ${stage} keeps running after cleaning starts (clock ${t1} → ${st.time}, paused ${st.paused}, finished ${done}, no freeze)`);
+    }
+    await enterJa('garden', 60);
+    await pj.evaluate(() => window.__sparkle.clearAll());
+    await pj.waitForSelector('[data-testid="result"]', { timeout: 15000 });
+    assert(/[぀-ヿ一-鿿]/.test(await pj.locator('[data-testid="result"]').innerText()), 'ja: the result screen appears in Japanese');
+    await pj.screenshot({ path: resolve(shots, 'ja-result.png') });
+    await cj.close();
+  }
+
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
   if (softFails.length) throw new Error(`${softFails.length} soft failure(s): ${softFails.join(' | ')}`);
   console.log('\nE2E PASSED');
