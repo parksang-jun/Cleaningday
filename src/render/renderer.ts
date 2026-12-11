@@ -96,6 +96,37 @@ export function locateDirt(amount: ArrayLike<number>, under: ArrayLike<number>, 
 /** 세로가 모자랄 때 캔버스를 가로로 더 넓혀 보여 주는 한도 — 이보다 늘리면 사진·얼룩이 눈에 띄게 퍼진다 */
 export const MAX_WIDEN = 1.2;
 
+/** 청소 영역(가로·세로)에 격자 비율로 맞춘 캔버스 크기. 화면 배율은 2배까지 */
+export interface CanvasFit {
+  cssW: number;
+  cssH: number;
+  /** 화면에 보이는 폭 (가로 여백 채우기 포함) */
+  shownW: number;
+  dpr: number;
+  /** 비트맵 크기 */
+  pxW: number;
+  pxH: number;
+}
+export function fitCanvas(availW: number, availH: number, ratio: number, devicePixelRatio: number): CanvasFit {
+  let w = availW;
+  let h = w / ratio;
+  if (h > availH) {
+    h = availH;
+    w = h * ratio;
+  }
+  const cssW = Math.floor(w);
+  const cssH = Math.floor(h);
+  // 배율 3배는 자동 검사에서 시간 제한 판이 느려져 실패했다 — 실제 기기에서 속도를 확인하기 전까지 2배 유지
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  // 가로 여백 채우기(2026-11-26 제보): 세로가 모자라 양옆이 남는 폰에서는 화면에 보이는 폭만 최대 20% 늘린다.
+  // 그림(비트맵)은 격자 비율 그대로 두고 표시만 늘리므로 좌표 계산(toGrid)·판 내용은 달라지지 않는다
+  const shownW = Math.floor(Math.min(availW, cssW * MAX_WIDEN));
+  return { cssW, cssH, shownW, dpr, pxW: Math.floor(cssW * dpr), pxH: Math.floor(cssH * dpr) };
+}
+export function sameFit(a: CanvasFit, b: CanvasFit): boolean {
+  return a.cssW === b.cssW && a.cssH === b.cssH && a.shownW === b.shownW && a.dpr === b.dpr && a.pxW === b.pxW && a.pxH === b.pxH;
+}
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private base = document.createElement('canvas');
@@ -121,9 +152,10 @@ export class Renderer {
   private debris: Debris[] = [];
   private trail: TrailPt[] = [];
   private session: CleanSession | null = null;
-  private cssW = 0;
-  private cssH = 0;
   private dpr = 1;
+  /** 지금 캔버스가 맞춰져 있는 크기와 그 판 — 같으면 resize 가 아무것도 하지 않는다 */
+  private fit: CanvasFit | null = null;
+  private fitFor: CleanSession | null = null;
   private shakeUntil = 0;
   private reveal: { t: number; done: () => void } | null = null;
   /** 남은 오염 찾기: 한동안 진척이 없으면 남은 곳에 고리를 띄운다 */
@@ -232,26 +264,18 @@ export class Renderer {
     const s = this.session;
     const parent = this.canvas.parentElement;
     if (!s || !parent) return;
-    const availW = parent.clientWidth;
-    const availH = parent.clientHeight;
-    const ratio = s.w / s.h;
-    let w = availW;
-    let h = w / ratio;
-    if (h > availH) {
-      h = availH;
-      w = h * ratio;
-    }
-    this.cssW = Math.floor(w);
-    this.cssH = Math.floor(h);
-    // 배율 3배는 자동 검사에서 시간 제한 판이 느려져 실패했다 — 실제 기기에서 속도를 확인하기 전까지 2배 유지
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    // 가로 여백 채우기(2026-11-26 제보): 세로가 모자라 양옆이 남는 폰에서는 화면에 보이는 폭만 최대 20% 늘린다.
-    // 그림(비트맵)은 격자 비율 그대로 두고 표시만 늘리므로 좌표 계산(toGrid)·판 내용은 달라지지 않는다
-    const shownW = Math.floor(Math.min(availW, this.cssW * MAX_WIDEN));
-    this.canvas.style.width = `${shownW}px`;
-    this.canvas.style.height = `${this.cssH}px`;
-    this.canvas.width = Math.floor(this.cssW * this.dpr);
-    this.canvas.height = Math.floor(this.cssH * this.dpr);
+    const fit = fitCanvas(parent.clientWidth, parent.clientHeight, s.w / s.h, window.devicePixelRatio || 1);
+    // 크기가 그대로면 손대지 않는다(2026-12-10 발견): 캔버스 크기를 다시 넣으면 값이 같아도 그림이 지워져
+    // 도구를 고를 때마다 청소 화면이 한 프레임 하얗게 비고, 오염 질감과 전후 비교용 '더러운 화면'도 버려졌다
+    const resized = this.fitFor === s;
+    if (resized && this.fit && sameFit(this.fit, fit)) return;
+    this.fitFor = s;
+    this.fit = fit;
+    this.dpr = fit.dpr;
+    this.canvas.style.width = `${fit.shownW}px`;
+    this.canvas.style.height = `${fit.cssH}px`;
+    this.canvas.width = fit.pxW;
+    this.canvas.height = fit.pxH;
     this.base.width = this.canvas.width;
     this.base.height = this.canvas.height;
     paintLevel(this.base.getContext('2d')!, s.level, this.base.width, this.base.height);
@@ -272,6 +296,8 @@ export class Renderer {
     this.foamTex.clear();
     this.layerVersion = -1;
     this.hasSnap = false;
+    // 판 도중에 크기가 정말 바뀌었으면(배너가 뒤늦게 뜸·화면 회전) 빈 캔버스가 화면에 나가기 전에 바로 다시 그린다
+    if (resized) this.draw(0);
   }
 
   /** 화면 좌표 → 격자 좌표 */
