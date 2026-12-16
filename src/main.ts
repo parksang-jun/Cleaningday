@@ -12,6 +12,7 @@ import { CHALLENGE, getLevel, LEVELS, LIMIT_FROM, tierFor, WORLDS, type AreaInfo
 import { dominantDirt, GEAR_COOLDOWN_MS, GEAR_MESS_COUNT, GEAR_SLOW_AT, GEAR_SLOW_CLEAN, GEAR_TIP_SEC, premiumFor, type GearPick, type GearReason } from './gear';
 import { BLOT_DIRT, findMix, MIXES, mixParts } from './game/catalog';
 import { pickHint, pickHints, type HintItems, type HintPick } from './game/hints';
+import { planPoints } from './game/planPoints';
 import { mulberry32 } from './game/rng';
 import { splitNewItems } from './game/newItems';
 import { FEVER_BOOST, feverMeter, stepFever, streakBonus, type FeverState, type Reward } from './game/reward';
@@ -3412,25 +3413,10 @@ function exposeDebug() {
       const g = game;
       if (!g) return [];
       const s = g.session;
-      const cols = 9;
-      const rows = Math.max(1, Math.round((cols * s.h) / s.w));
-      const groups = new Map<string, { dirt: DirtType; surface: SurfaceType; cells: Map<number, number> }>();
-      for (let i = 0; i < s.amount.length; i++) {
-        if (s.amount[i] <= 0) continue;
-        const d = s.dirtAt(i);
-        const sf = s.surfaceAt(i);
-        const k = `${d}|${sf}`;
-        const gr = groups.get(k) ?? { dirt: d, surface: sf, cells: new Map<number, number>() };
-        groups.set(k, gr);
-        const c = Math.min(rows - 1, Math.floor((Math.floor(i / s.w) / s.h) * rows)) * cols + Math.min(cols - 1, Math.floor(((i % s.w) / s.w) * cols));
-        gr.cells.set(c, (gr.cells.get(c) ?? 0) + s.amount[i]);
-      }
       const out: { dirt: string; surface: string; toolId: string; cleanerId: string | null; slow: boolean; points: [number, number][] }[] = [];
-      for (const gr of groups.values()) {
+      for (const gr of planPoints(s)) {
         const h = pickHint(s, gr.dirt, hintItems(), gr.surface);
-        if (!h) continue;
-        const points = [...gr.cells].filter(([, a]) => a > 0.4).map(([c]) => [((c % cols) + 0.5) / cols, (Math.floor(c / cols) + 0.5) / rows] as [number, number]);
-        if (points.length) out.push({ dirt: gr.dirt, surface: gr.surface, toolId: h.toolId, cleanerId: h.cleanerId, slow: BLOT_DIRT.includes(gr.dirt), points });
+        if (h) out.push({ dirt: gr.dirt, surface: gr.surface, toolId: h.toolId, cleanerId: h.cleanerId, slow: BLOT_DIRT.includes(gr.dirt), points: gr.points });
       }
       return out;
     },

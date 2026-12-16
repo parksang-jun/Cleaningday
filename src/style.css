@@ -2677,12 +2677,16 @@ body.has-banner .ad-banner {
   line-height: 1.05;
 }
 /* 안내 문구는 두 줄까지만 */
+/* 자리는 늘 두 줄 높이로 잡아 둔다(2026-12-11 발견): 도구를 골라 안내 글이 두 줄 ↔ 한 줄로 바뀔 때마다
+   청소 화면이 16px 커졌다 작아지며 위아래로 움직였다. 한 줄일 때는 그 자리 가운데에 둔다 */
 .hint {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   line-height: 1.25;
+  min-height: 2.5em;
+  align-content: center;
   padding: 0 4px;
 }
 /* 오염 견본은 한 줄 — 넘치면 옆으로 민다 */

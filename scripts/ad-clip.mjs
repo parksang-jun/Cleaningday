@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { shouldLift, worthRubbing } from './ad-touch.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(import.meta.dirname, '..');
@@ -123,22 +124,56 @@ try {
     else await p.evaluate((x) => window.__sparkle.select(x), id); // 도구 막대에 없으면(가진 것 중 힌트가 고른 것) 바로 고른다
   };
   /** 점들을 차례로 찾아가며 작은 원을 그린다. dwell: 한 점에서 도는 횟수, slow: 눌러 흡수하는 오염은 천천히 */
-  const work = async (points, { dwell = 10, slow = false } = {}) => {
+  /** 그 자리 둘레(도구가 닿는 넓이)에 남은 양 — own: 지금 닦으려는 오염, other: 다른 오염. 계획을 세운 뒤 옆자리를 닦다가 같이 닦였을 수 있다 */
+  const around = (points, dirt) => p.evaluate(([list, d]) => {
+    const s = window.__sparkle.session();
+    return list.map(([nx, ny]) => {
+      const out = { own: 0, other: 0 };
+      if (!s) return out;
+      const cx = Math.min(s.w - 1, Math.floor(nx * s.w)), cy = Math.min(s.h - 1, Math.floor(ny * s.h)), R = 6;
+      for (let yy = Math.max(0, cy - R); yy <= Math.min(s.h - 1, cy + R); yy++) for (let xx = Math.max(0, cx - R); xx <= Math.min(s.w - 1, cx + R); xx++) {
+        const d2 = (xx - cx) ** 2 + (yy - cy) ** 2;
+        if (d2 > R * R) continue;
+        const i = yy * s.w + xx;
+        if (s.amount[i] <= 0) continue;
+        // 닦을 것은 도구 한가운데 가까이(3칸) 있는 것만 세고, 다른 오염은 넓게(6칸) 센다 — 도구 넓이가 제각각이라 조심하는 쪽으로
+        if (s.dirtAt(i) !== d) out.other += s.amount[i];
+        else if (d2 <= 9) out.own += s.amount[i];
+      }
+      return out;
+    });
+  }, [points, dirt]);
+  let careful = true; // 헛손질('효과 없음' 빨간 X)을 피하는 조심 모드 — 규칙은 scripts/ad-touch.mjs. 한 바퀴를 돌아도 줄지 않으면 끈다
+  const work = async (points, { dwell = 10, slow = false, dirt = null } = {}) => {
     const box = await p.locator('[data-testid="canvas"]').boundingBox();
     const cell = box.width / 9;
-    const pts = points.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height]);
+    // 이미 닦인 자리·헛손질이 될 자리는 건너뛴다
+    const near = dirt ? await around(points, dirt) : [];
+    const live = points.filter((_, k) => !dirt || worthRubbing(near[k], careful));
+    const mixed = live.map((pt) => Boolean(dirt) && near[points.indexOf(pt)].other > 0); // 다른 오염이 섞인 자리인가
+    const pts = live.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height]);
     if (!pts.length) return;
     let [px, py] = pts[0];
     await p.mouse.move(px, py);
-    await p.mouse.down();
-    for (const [x, y] of pts) {
+    for (let n = 0; n < pts.length; n++) {
+      const [x, y] = pts[n];
+      // 다음 자리로 갈 때는 손을 뗀다 — 누른 채 지나가면 가는 길의 다른 오염을 엉뚱한 도구로 문질러 '효과 없음'(빨간 X)이 찍힌다
       for (let k = 1; k <= 2; k++) { await p.mouse.move(px + ((x - px) * k) / 2, py + ((y - py) * k) / 2); await p.waitForTimeout(14); }
       const r = cell * (slow ? 0.12 : 0.3);
-      for (let k = 0; k < dwell; k++) { const a = (k / 10) * Math.PI * 2; await p.mouse.move(x + Math.cos(a) * r, y + Math.sin(a) * r); await p.waitForTimeout(slow ? 45 : 18); }
+      const tap = mixed[n] && careful; // 섞인 자리는 짧게 끊어 문지르며 손을 뗀 사이에 남은 양을 본다(누른 채로는 한 박자 늦게 알게 된다)
+      if (!tap) await p.mouse.down();
+      for (let k = 0; k < dwell; k++) {
+        if (tap) {
+          if (shouldLift((await around([live[n]], dirt))[0], careful)) break;
+          await p.mouse.down();
+        }
+        const a = (k / 10) * Math.PI * 2; await p.mouse.move(x + Math.cos(a) * r, y + Math.sin(a) * r); await p.waitForTimeout(slow ? 45 : 18);
+        if (tap) await p.mouse.up();
+      }
+      if (!tap) await p.mouse.up();
       [px, py] = [x, y];
       if (Date.now() > deadline || (await done())) break;
     }
-    await p.mouse.up();
   };
   // 게임이 힌트로 알려 주는 조합 그대로 닦는다(세제를 뿌리고 → 도구로 문지른다). --steps 를 주면 그 도구·세제만 그 순서로 쓴다
   let stuck = 0;
@@ -154,17 +189,20 @@ try {
       const CHUNK = g.cleanerId ? 4 : 12;
       for (let c = 0; c < g.points.length && !(await done()) && Date.now() < deadline; c += CHUNK) {
         const part = g.points.slice(c, c + CHUNK);
-        if (g.cleanerId) { await pick(g.cleanerId); await work(part, { dwell: 4 }); }
+        if (g.cleanerId) { await pick(g.cleanerId); await work(part, { dwell: 4, dirt: g.dirt }); }
         await pick(g.toolId);
-        await work(part, { dwell: g.slow ? 14 : g.cleanerId ? 9 : 5, slow: g.slow });
+        await work(part, { dwell: g.slow ? 14 : g.cleanerId ? 9 : 5, slow: g.slow, dirt: g.dirt });
       }
       if (g.cleanerId) used.push(g.cleanerId);
       used.push(g.toolId);
-      if (process.env.AD_DEBUG) console.error('dbg', g.dirt, g.surface, g.cleanerId, g.toolId, 'pts', g.points.length, JSON.stringify(await p.evaluate((d) => { const s = window.__sparkle.session(); return { left: +s.remainingOf(d).toFixed(1), total: +s.remaining.toFixed(1), t: +s.time.toFixed(0), noeff: window.__sparkle.noEffects(), sel: window.__sparkle.selected() }; }, g.dirt)));
+      if (process.env.AD_DEBUG) console.error('dbg', g.dirt, g.surface, g.cleanerId, g.toolId, 'pts', g.points.length, JSON.stringify(await p.evaluate((d) => { const s = window.__sparkle.session(); return { left: +s.remainingOf(d).toFixed(1), total: +s.remaining.toFixed(1), t: +s.time.toFixed(0), noeff: window.__sparkle.noEffects(), ne: [...s.lastNoEffectAt].map(([k, v]) => k + "@" + v.toFixed(1)), sel: window.__sparkle.selected() }; }, g.dirt)));
     }
     stuck = (await left()) < before - 0.5 ? 0 : stuck + 1;
+    careful = stuck === 0;
   }
   const order = [...new Set(used)];
+  // 다 닦았으면 결과 창이 뜰 때까지 기다린다(게임은 다 닦은 뒤 2초쯤 '전 → 후' 연출을 보여 주고 결과를 띄운다)
+  if (!(await done()) && (await left()) < 0.05) await p.waitForSelector('[data-testid="result"]', { timeout: 6000 }).catch(() => {});
   const finished = await done();
   await p.waitForTimeout(finished ? 2200 : 600); // 결과 화면(반짝임)을 잠깐 보여 준다
   const total = Date.now() - t0;

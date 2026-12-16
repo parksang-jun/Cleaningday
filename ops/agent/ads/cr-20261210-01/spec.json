@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "kitchen",
+   "stage": 30,
+   "caption": "가스레인지 기름때, 뭘로 닦죠?",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "garden",
+   "stage": 55,
+   "caption": "울타리 이끼는 고압 세척기로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "exterior",
+   "stage": 78,
+   "caption": "차 유리 먼지는 물로 쓱",
+   "take": 5.5,
+   "speed": 4,
+   "max": 24
+  },
+  {
+   "area": "living",
+   "stage": 3,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 45
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "때마다 맞는 도구로 싹싹\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}

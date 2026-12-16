@@ -1503,6 +1503,103 @@ try {
     await cj.close();
   }
 
+  // 도구를 고를 때 청소 화면이 하얗게 비지 않는다 — 12-10 홍보 영상 녹화에서 청소 화면이 잠깐씩 하얗게 비던 일의 재현·회귀 방지.
+  // 도구를 고를 때마다 캔버스 크기를 (같은 값으로) 다시 넣어 그림이 지워진 채 한 프레임이 화면에 나갔다(거실 3판: 도구 10번에 빈 프레임 10번).
+  {
+    const cf = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: false });
+    await cf.addInitScript(() => {
+      const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+      const f = (window.__flash = { sets: 0, blank: 0, frames: 0 });
+      Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+        get() { return d.get.call(this); },
+        set(v) { if (this.dataset?.testid === 'canvas') f.sets++; d.set.call(this, v); },
+      });
+      // 프레임이 화면에 나간 직후(rAF 뒤의 다음 작업)에 캔버스 한가운데가 비어 있는지 본다
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        const c = document.querySelector('[data-testid="canvas"]');
+        if (!c || !c.width || !window.__sparkle?.session?.()) return;
+        f.frames++;
+        if (c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0) f.blank++;
+      };
+      const tick = () => { ch.port2.postMessage(0); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    const pf = await cf.newPage();
+    pf.on('pageerror', (e) => errors.push(`[flash] ${e}`));
+    for (const [area, stage] of [['living', 3], ['kitchen', 30]]) {
+      await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pf.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await pf.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pf.click(`[data-testid="area-${area}"]`);
+      await pf.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pf.click(`[data-testid="stage-${stage}"]`);
+      await pf.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await pf.click('[data-testid="start"]');
+      await pf.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pf.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(pf);
+      await pf.waitForTimeout(800); // 첫 배치(안내 글·배너 자리)가 자리 잡은 뒤부터 센다
+      const ids = (await pf.evaluate(() => [...document.querySelectorAll('[data-el="toolbar"] [data-item]')].map((e) => e.dataset.item))).slice(0, 4);
+      const f0 = await pf.evaluate(() => ({ ...window.__flash }));
+      for (let i = 0; i < 8; i++) {
+        await pf.evaluate((id) => window.__sparkle.select(id), ids[i % ids.length]);
+        await pf.waitForTimeout(150);
+      }
+      const f1 = await pf.evaluate(() => ({ ...window.__flash }));
+      assert(ids.length >= 2 && f1.frames - f0.frames >= 8, `flash: stage ${stage} kept drawing while 8 tool picks were made (${ids.length} tools, ${f1.frames - f0.frames} frames)`);
+      assert(f1.blank - f0.blank === 0, `flash: stage ${stage} never showed an empty (white) cleaning area while picking tools (${f1.blank - f0.blank} empty frames)`);
+      assert(f1.sets - f0.sets <= 2, `flash: stage ${stage} does not rebuild the canvas on every tool pick (${f1.sets - f0.sets} rebuilds in 8 picks)`);
+    }
+    await pf.screenshot({ path: resolve(shots, 'flash-tool-pick.png') });
+    await cf.close();
+  }
+
+  // 도구를 골라 안내 글이 두 줄 ↔ 한 줄로 바뀌어도 청소 화면 크기·자리가 그대로다 — 12-11 발견.
+  // 안내 글 자리가 글 줄 수만큼만 잡혀, 첫 안내가 두 줄인 판(거실 3·주방 25)에서 도구를 누르는 순간 청소 화면이 16px 커지며 위로 움직였다.
+  {
+    const ch = await browser.newContext({ ...phone, locale: 'ko-KR', hasTouch: false });
+    const ph = await ch.newPage();
+    ph.on('pageerror', (e) => errors.push(`[hint-height] ${e}`));
+    for (const [area, stage] of [['living', 3], ['kitchen', 25]]) {
+      await ph.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await ph.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await ph.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await ph.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await ph.click(`[data-testid="area-${area}"]`);
+      await ph.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await ph.click(`[data-testid="stage-${stage}"]`);
+      await ph.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await ph.click('[data-testid="start"]');
+      await ph.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await ph.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(ph);
+      await ph.waitForTimeout(2800); // 첫 배치가 자리 잡고 '새 아이템' 알림이 사라진 뒤부터 잰다
+      const measure = () => ph.evaluate(() => {
+        const c = document.querySelector('[data-testid="canvas"]').getBoundingClientRect();
+        const h = document.querySelector('[data-el="hint"]');
+        const range = document.createRange();
+        range.selectNodeContents(h);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        return { box: `${Math.round(c.width)}x${Math.round(c.height)}@${Math.round(c.x)},${Math.round(c.y)}`, lines };
+      });
+      const seen = [await measure()];
+      const ids = await ph.evaluate(() => [...document.querySelectorAll('[data-el="toolbar"] [data-item]')].map((e) => e.dataset.item));
+      for (const id of ids) {
+        await ph.click(`[data-el="toolbar"] [data-item="${id}"]`);
+        await ph.waitForTimeout(150);
+        seen.push(await measure());
+      }
+      const boxes = [...new Set(seen.map((m) => m.box))];
+      const lineCounts = [...new Set(seen.map((m) => Math.min(2, m.lines)))];
+      assert(ids.length >= 2 && lineCounts.length === 2, `hint height: stage ${stage} shows both one-line and two-line hints while picking ${ids.length} tools (lines seen: ${lineCounts.join(', ')})`);
+      assert(boxes.length === 1, `hint height: stage ${stage} keeps the cleaning area the same size and place when the hint changes between one and two lines (${boxes.join(' → ')})`);
+    }
+    await ph.screenshot({ path: resolve(shots, 'hint-height.png') });
+    await ch.close();
+  }
+
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
   if (softFails.length) throw new Error(`${softFails.length} soft failure(s): ${softFails.join(' | ')}`);
   console.log('\nE2E PASSED');
