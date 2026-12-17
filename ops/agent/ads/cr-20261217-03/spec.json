@@ -1,0 +1,42 @@
+{
+ "lang": "en",
+ "scenes": [
+  {
+   "area": "garden",
+   "stage": 62,
+   "caption": "Greasy grill? Hose first.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "room",
+   "stage": 15,
+   "caption": "Desk stains? Spray, then wipe.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "garden",
+   "stage": 59,
+   "caption": "Muddy patio? Blast it clean.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 3,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 45
+  }
+ ],
+ "end": {
+  "title": "Sparkle Clean",
+  "sub": "Every mess has its tool\nSearch \"Sparkle Clean\" on the App Store",
+  "take": 3.2
+ }
+}
