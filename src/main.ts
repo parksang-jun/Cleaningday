@@ -466,7 +466,9 @@ function modal(html: string, onMount?: (root: HTMLElement, close: () => void) =>
 
 function toast(text: string, kind: 'info' | 'warn' | 'good' | 'big' = 'info') {
   const el = document.createElement('div');
-  el.className = `toast toast--${kind}`;
+  // 판을 닦는 화면에서는 맨 위(판 이름 줄)에 띄운다 — 안내 글·오염 견본·청소 화면을 가리지 않게. 창이 떠 있으면 원래 자리(창 위).
+  const inPlay = !!app.querySelector('.hud') && !document.querySelector('.modal');
+  el.className = `toast toast--${kind}${inPlay ? ' toast--play' : ''}`;
   el.innerHTML = text;
   document.body.appendChild(el);
   const life = kind === 'big' ? 2300 : 1900;

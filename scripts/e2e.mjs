@@ -1600,6 +1600,46 @@ try {
     await ch.close();
   }
 
+  // 판을 닦는 중에 뜨는 알림 띠는 안내 글·오염 견본·청소 화면을 가리지 않는다 — 12-15 발견.
+  // 알림이 늘 화면 위에서 70px 자리에, 폭도 화면 절반까지만 잡혀 '새 아이템: …' 이 네댓 줄로 안내 글 둘째 줄·견본 줄·청소 화면 윗부분을 2~3초 덮었다.
+  {
+    for (const [locale, area, stage] of [['ko-KR', 'living', 3], ['ko-KR', 'kitchen', 25], ['en-US', 'kitchen', 25], ['ja-JP', 'kitchen', 25]]) {
+      const ct = await browser.newContext({ ...phone, locale, hasTouch: false });
+      const pt = await ct.newPage();
+      pt.on('pageerror', (e) => errors.push(`[toast-place] ${e}`));
+      await pt.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pt.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await pt.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await pt.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pt.click(`[data-testid="area-${area}"]`);
+      await pt.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pt.click(`[data-testid="stage-${stage}"]`);
+      await pt.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await pt.click('[data-testid="start"]');
+      await pt.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pt.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(pt);
+      await pt.waitForSelector('.toast', { timeout: 6000 }); // 판 소개가 닫힌 뒤 '새 아이템' 알림
+      await pt.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const m = await pt.evaluate(() => {
+        const box = (sel) => { const q = document.querySelector(sel).getBoundingClientRect(); return { top: q.top, bottom: q.bottom, left: q.left, right: q.right }; };
+        const toasts = [...document.querySelectorAll('.toast')].map((e) => { const q = e.getBoundingClientRect(); return { top: q.top, bottom: q.bottom, left: q.left, right: q.right, play: e.classList.contains('toast--play') }; });
+        const back = box('[data-testid="back"]');
+        const under = document.elementFromPoint((back.left + back.right) / 2, (back.top + back.bottom) / 2);
+        return { toasts, hint: box('[data-el="hint"]'), legend: box('[data-el="legend"]'), canvas: box('[data-testid="canvas"]'), w: innerWidth, backHit: !!under?.closest('[data-testid="back"]') };
+      });
+      const cover = (a, b) => Math.round(Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)));
+      const worst = (b) => Math.max(...m.toasts.map((x) => cover(x, b)));
+      assert(m.toasts.length >= 1 && m.toasts.every((x) => x.play), `toast place: stage ${stage} (${locale}) shows its in-game notice in the top strip`);
+      // 견본 줄·청소 화면은 한 픽셀도 안 가린다. 안내 글 자리는 알림이 세 줄이 되는 드문 경우(판을 건너뛰어 새 아이템 10개를 한꺼번에 알릴 때)에만 윗가장자리 10px 까지 — 글꼴에 따라 줄 수가 달라져도 같은 기준으로 본다
+      assert(worst(m.hint) <= 10 && worst(m.legend) === 0 && worst(m.canvas) === 0, `toast place: stage ${stage} (${locale}) notice leaves the hint, the dirt chips and the cleaning area readable (covers ${worst(m.hint)}px / ${worst(m.legend)}px / ${worst(m.canvas)}px)`);
+      assert(m.toasts.every((x) => x.top >= 0 && x.left >= 0 && x.right <= m.w), `toast place: stage ${stage} (${locale}) notice stays inside the screen`);
+      assert(m.backHit, `toast place: stage ${stage} (${locale}) the back button under the notice still takes the tap`);
+      if (locale === 'ko-KR' && stage === 25) await pt.screenshot({ path: resolve(shots, 'toast-place.png') });
+      await ct.close();
+    }
+  }
+
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
   if (softFails.length) throw new Error(`${softFails.length} soft failure(s): ${softFails.join(' | ')}`);
   console.log('\nE2E PASSED');
