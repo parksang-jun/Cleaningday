@@ -21,3 +21,20 @@ export function worthRubbing(near, careful = true) {
 export function shouldLift(near, careful = true) {
   return careful && near.other > 0 && near.own < LIFT_BELOW;
 }
+
+/** 세제를 뿌릴 때 한 자리에서 움직이는 횟수 — 세제는 닿는 순간 그 둘레가 불려진다(엔진 spray). 오래 뿌리면 시간과 세제 용량만 쓴다 */
+export const SPRAY_MOVES = 2;
+
+/**
+ * 한 자리에서 손을 어떻게 쓸까 — tap: 끊어 문지르기(섞인 자리의 헛손질을 피함), moves: 움직이는 횟수.
+ * 세제 뿌리기는 끊지 않고 짧게 한 번. 뿌리는 것은 '효과 없음'(빨간 X)을 내지 않는다.
+ */
+export function touchPlan({ spray = false, mixed = false, careful = true, dwell = 10 } = {}) {
+  if (spray) return { tap: false, moves: Math.min(dwell, SPRAY_MOVES) };
+  return { tap: Boolean(mixed && careful), moves: dwell };
+}
+
+/** 누른 채 문지르는 도중 — 이 자리의 닦을 것이 다 없어졌나(그러면 남은 바퀴를 채우지 않고 다음 자리로) */
+export function rubbedOut(near) {
+  return !(near.own > 0);
+}
