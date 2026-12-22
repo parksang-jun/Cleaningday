@@ -2818,6 +2818,31 @@ body.has-banner .ad-banner {
   }
 }
 
+/* ── 도구·세제 이름이 잘리지 않게 (2026-12-22 자체 점검) ──
+   ① 남은 양 막대가 있는 세제 칸은 그림 + 두 줄 이름 + 막대가 칸 높이를 넘어 이름 둘째 줄 아랫부분이 잘렸다 (영어 'Glass cleaner' 의 cleaner 가 반만 보임).
+      이름은 줄어들지 않게 하고(대신 그림이 조금 작아진다), 막대는 칸 맨 아래 가장자리에 붙인다. 칸 크기는 그대로.
+   ② 일본어 이름은 띄어쓰기가 없어 keep-all 이면 줄이 안 바뀐다 — 'マルチク…' 'ガラスク…' 처럼 한 줄로 잘려 세제를 이름으로 구별할 수 없었다. 일본어만 글자 단위로 줄을 바꾼다. */
+.tool__name {
+  flex: none;
+}
+.tool--budget {
+  padding-bottom: 6px;
+}
+.tool--budget .tool__budget {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  margin: 0;
+  transform: translateX(-50%);
+}
+html[lang='ja'] .tool__name {
+  word-break: normal;
+  line-break: strict;
+  font-size: 9px;
+  letter-spacing: -0.5px;
+  text-wrap: balance; /* 'マルチクリー / ナー' 대신 'マルチク / リーナー' — 지원하지 않는 기기에서는 무시된다 */
+}
+
 /* ── 상점 누르기·구매 확인 (2026-11-26 제보: 구매 버튼이 잘 안 눌리고, 샀는지 모르겠다) ── */
 /* 창이 상태 표시줄 밑으로 들어가 제목·코인이 가려졌다 — 위쪽 안전 영역만큼 내리고 높이도 그 안에서 */
 .modal {

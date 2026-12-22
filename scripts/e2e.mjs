@@ -1640,6 +1640,58 @@ try {
     }
   }
 
+  // 도구·세제 칸의 이름은 잘리지 않고 다 보인다 — 12-22 발견.
+  // ① 남은 양 막대가 있는 세제 칸은 그림 + 두 줄 이름 + 막대가 칸 높이를 넘어 이름 둘째 줄 아랫부분이 잘렸다(세 언어 모두).
+  // ② 일본어는 띄어쓰기가 없어 줄이 안 바뀌고 'マルチク…' 'ガラスク…' 처럼 한 줄로 잘려 세제를 이름으로 구별할 수 없었다.
+  {
+    for (const [locale, area, stage] of [['ko-KR', 'kitchen', 25], ['en-US', 'kitchen', 25], ['ja-JP', 'kitchen', 25], ['en-US', 'garden', 60], ['ja-JP', 'garden', 60]]) {
+      const cn = await browser.newContext({ ...phone, locale, hasTouch: false });
+      const pn = await cn.newPage();
+      pn.on('pageerror', (e) => errors.push(`[tool-names] ${e}`));
+      await pn.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pn.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await pn.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await pn.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pn.click(`[data-testid="area-${area}"]`);
+      await pn.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pn.click(`[data-testid="stage-${stage}"]`);
+      await pn.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await pn.click('[data-testid="start"]');
+      await pn.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pn.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(pn);
+      await pn.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const names = await pn.evaluate(() =>
+        [...document.querySelectorAll('[data-el="toolbar"] .tool[data-item]')].map((b) => {
+          const n = b.querySelector('.tool__name');
+          const B = b.getBoundingClientRect(), N = n.getBoundingClientRect();
+          const bar = b.querySelector('.tool__budget')?.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(n).lineHeight);
+          return {
+            text: n.textContent, line, w: n.clientWidth, sw: n.scrollWidth, h: N.height, sh: n.scrollHeight, btnH: Math.round(B.height),
+            inside: N.top >= B.top - 0.5 && N.bottom <= B.bottom + 0.5 && N.left >= B.left - 0.5 && N.right <= B.right + 0.5,
+            overBar: bar ? Math.max(0, N.bottom - bar.top) : 0, barInside: bar ? bar.bottom <= B.bottom + 0.5 && bar.top >= B.top : true, hasBar: !!bar,
+          };
+        }),
+      );
+      // 이름이 필요한 줄 수(세 줄이 넘는 이름은 두 줄까지 — 그때만 말줄임표)를 통째로 보여 주는가. 반 픽셀 반올림 여유 1px
+      const shortBy = (n) => Math.min(n.sh, Math.round(n.line * 2)) - n.h;
+      const clipped = names.filter((n) => shortBy(n) > 1);
+      assert(names.length >= 8 && names.some((n) => n.hasBar) && clipped.length === 0, `tool names: stage ${stage} (${locale}) shows every tool and cleaner name with its lines whole (${names.length} names, cut: ${clipped.map((n) => `${n.text} -${shortBy(n).toFixed(1)}px`).join(', ') || 'none'})`);
+      const bad = names.filter((n) => !n.inside || n.overBar > 0.5 || !n.barInside);
+      assert(bad.length === 0, `tool names: stage ${stage} (${locale}) keeps each name inside its button and above the cleaner-left bar (${bad.map((n) => n.text).join(', ') || 'ok'})`);
+      assert(new Set(names.map((n) => n.btnH)).size === 1, `tool names: stage ${stage} (${locale}) buttons with and without the cleaner-left bar stay the same height (${[...new Set(names.map((n) => n.btnH))].join(', ')}px)`);
+      if (locale !== 'en-US') {
+        // 한국어·일본어 이름은 옆으로도 잘리지 않는다 (영어는 'All-purpose cleaner' 처럼 세 줄이 필요한 이름이 남아 있어 따로 본다)
+        const cut = names.filter((n) => n.sw > n.w + 1 || n.sh > n.h + 1);
+        assert(cut.length === 0, `tool names: stage ${stage} (${locale}) no name ends in an ellipsis (${cut.map((n) => n.text).join(', ') || 'none'})`);
+      }
+      if (locale === 'ja-JP') assert(names.some((n) => n.h > n.line * 1.5), `tool names: stage ${stage} (ja-JP) long Japanese names wrap onto a second line`);
+      if (stage === 60) await pn.locator('[data-el="toolbar"]').screenshot({ path: resolve(shots, `tool-names-${locale.slice(0, 2)}.png`) });
+      await cn.close();
+    }
+  }
+
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
   if (softFails.length) throw new Error(`${softFails.length} soft failure(s): ${softFails.join(' | ')}`);
   console.log('\nE2E PASSED');
