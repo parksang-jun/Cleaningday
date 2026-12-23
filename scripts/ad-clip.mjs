@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { shouldLift, worthRubbing } from './ad-touch.mjs';
+import { SPRAY_MOVES, rubbedOut, shouldLift, touchPlan, worthRubbing } from './ad-touch.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(import.meta.dirname, '..');
@@ -118,11 +118,15 @@ try {
   const startLeft = await left();
   const toolbar = await p.$$eval('.toolbar [data-item]', (els) => els.map((e) => e.getAttribute('data-item')));
   for (const id of STEPS) if (!toolbar.includes(id)) throw new Error(`이 판의 도구 막대에 없는 항목: ${id} (있는 것: ${toolbar.join(', ')})`);
-  const pick = async (id) => {
-    await p.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
-    if (await p.locator(`[data-item="${id}"]`).count()) await p.click(`[data-item="${id}"]`);
-    else await p.evaluate((x) => window.__sparkle.select(x), id); // 도구 막대에 없으면(가진 것 중 힌트가 고른 것) 바로 고른다
-  };
+  // 도구 고르기는 페이지 안에서 한 번에 한다(창 닫기 → 도구 막대에서 그 칸이 보이게 → 누르기).
+  // 녹화 중에는 브라우저와 한 번 주고받는 데 0.1~0.3초가 걸려, 세 번에 나눠 하던 때는 고를 때마다 0.8초쯤 손이 멈췄다
+  const pick = (id) => p.evaluate((x) => {
+    document.querySelectorAll('.modal').forEach((m) => m.remove());
+    if (window.__sparkle.selected() === x) return; // 이미 든 것을 또 누르면 리필·제품 설명 창이 열린다
+    const b = document.querySelector(`.toolbar [data-item="${x}"]`);
+    if (b) { b.scrollIntoView({ block: 'nearest', inline: 'center' }); b.click(); }
+    else window.__sparkle.select(x); // 도구 막대에 없으면(가진 것 중 힌트가 고른 것) 바로 고른다
+  }, id);
   /** 점들을 차례로 찾아가며 작은 원을 그린다. dwell: 한 점에서 도는 횟수, slow: 눌러 흡수하는 오염은 천천히 */
   /** 그 자리 둘레(도구가 닿는 넓이)에 남은 양 — own: 지금 닦으려는 오염, other: 다른 오염. 계획을 세운 뒤 옆자리를 닦다가 같이 닦였을 수 있다 */
   const around = (points, dirt) => p.evaluate(([list, d]) => {
@@ -144,7 +148,7 @@ try {
     });
   }, [points, dirt]);
   let careful = true; // 헛손질('효과 없음' 빨간 X)을 피하는 조심 모드 — 규칙은 scripts/ad-touch.mjs. 한 바퀴를 돌아도 줄지 않으면 끈다
-  const work = async (points, { dwell = 10, slow = false, dirt = null } = {}) => {
+  const work = async (points, { dwell = 10, slow = false, dirt = null, spray = false } = {}) => {
     const box = await p.locator('[data-testid="canvas"]').boundingBox();
     const cell = box.width / 9;
     // 이미 닦인 자리·헛손질이 될 자리는 건너뛴다
@@ -160,14 +164,18 @@ try {
       // 다음 자리로 갈 때는 손을 뗀다 — 누른 채 지나가면 가는 길의 다른 오염을 엉뚱한 도구로 문질러 '효과 없음'(빨간 X)이 찍힌다
       for (let k = 1; k <= 2; k++) { await p.mouse.move(px + ((x - px) * k) / 2, py + ((y - py) * k) / 2); await p.waitForTimeout(14); }
       const r = cell * (slow ? 0.12 : 0.3);
-      const tap = mixed[n] && careful; // 섞인 자리는 짧게 끊어 문지르며 손을 뗀 사이에 남은 양을 본다(누른 채로는 한 박자 늦게 알게 된다)
+      // 섞인 자리는 짧게 끊어 문지르며 손을 뗀 사이에 남은 양을 본다(누른 채로는 한 박자 늦게 알게 된다).
+      // 세제는 닿는 순간 불려지고 뿌려서 X 가 뜨는 일도 없으니 짧게 한 번만 뿌린다 — 끊어 뿌리며 남은 양을 볼 까닭이 없다
+      const { tap, moves } = touchPlan({ spray, mixed: mixed[n], careful, dwell });
       if (!tap) await p.mouse.down();
-      for (let k = 0; k < dwell; k++) {
+      for (let k = 0; k < moves; k++) {
+        // 다 닦였으면 남은 바퀴를 채우지 않고 다음 자리로 간다(느린 기기에서는 한 바퀴가 길어 닦인 자리를 오래 문지르고 있었다)
+        if (!tap && !spray && dirt && k > 0 && k % 2 === 0 && rubbedOut((await around([live[n]], dirt))[0])) break;
         if (tap) {
           if (shouldLift((await around([live[n]], dirt))[0], careful)) break;
           await p.mouse.down();
         }
-        const a = (k / 10) * Math.PI * 2; await p.mouse.move(x + Math.cos(a) * r, y + Math.sin(a) * r); await p.waitForTimeout(slow ? 45 : 18);
+        const a = (k / (spray ? moves : 10)) * Math.PI * 2; // 세제는 맞은편 두 곳에 닿게 await p.mouse.move(x + Math.cos(a) * r, y + Math.sin(a) * r); await p.waitForTimeout(slow ? 45 : 18);
         if (tap) await p.mouse.up();
       }
       if (!tap) await p.mouse.up();
@@ -189,7 +197,7 @@ try {
       const CHUNK = g.cleanerId ? 4 : 12;
       for (let c = 0; c < g.points.length && !(await done()) && Date.now() < deadline; c += CHUNK) {
         const part = g.points.slice(c, c + CHUNK);
-        if (g.cleanerId) { await pick(g.cleanerId); await work(part, { dwell: 4, dirt: g.dirt }); }
+        if (g.cleanerId) { await pick(g.cleanerId); await work(part, { dwell: 4, dirt: g.dirt, spray: true }); }
         await pick(g.toolId);
         await work(part, { dwell: g.slow ? 14 : g.cleanerId ? 9 : 5, slow: g.slow, dirt: g.dirt });
       }

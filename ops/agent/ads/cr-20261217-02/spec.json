@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "exterior",
+   "stage": 73,
+   "caption": "주말 셀프 세차, 물부터 시원하게",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "interior",
+   "stage": 85,
+   "caption": "시트 먼지는 청소기로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "interior",
+   "stage": 89,
+   "caption": "대시보드도 구석구석",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 1,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 30
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "차도 집도 싹싹\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}

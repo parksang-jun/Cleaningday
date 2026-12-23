@@ -466,7 +466,9 @@ function modal(html: string, onMount?: (root: HTMLElement, close: () => void) =>
 
 function toast(text: string, kind: 'info' | 'warn' | 'good' | 'big' = 'info') {
   const el = document.createElement('div');
-  el.className = `toast toast--${kind}`;
+  // 판을 닦는 화면에서는 맨 위(판 이름 줄)에 띄운다 — 안내 글·오염 견본·청소 화면을 가리지 않게. 창이 떠 있으면 원래 자리(창 위).
+  const inPlay = !!app.querySelector('.hud') && !document.querySelector('.modal');
+  el.className = `toast toast--${kind}${inPlay ? ' toast--play' : ''}`;
   el.innerHTML = text;
   document.body.appendChild(el);
   const life = kind === 'big' ? 2300 : 1900;
@@ -1602,7 +1604,7 @@ function renderToolbar() {
       const frac = Math.max(0, Math.min(1, left / g.level.sprayBudgetSec!));
       budget = `<span class="tool__budget" data-budget="${esc(e.spec.id)}"><i style="width:${Math.round(frac * 100)}%"></i></span>`;
     }
-    return `<button class="tool${g.selected === e.spec.id ? ' is-on' : ''}${blocked ? ' is-blocked' : ''}${e.spec.premium ? ' is-premium' : ''}" data-item="${esc(e.spec.id)}" data-testid="item-${esc(e.spec.id)}" title="${esc(itemName(e))}">
+    return `<button class="tool${g.selected === e.spec.id ? ' is-on' : ''}${blocked ? ' is-blocked' : ''}${e.spec.premium ? ' is-premium' : ''}${budget ? ' tool--budget' : ''}" data-item="${esc(e.spec.id)}" data-testid="item-${esc(e.spec.id)}" title="${esc(itemName(e))}">
       ${iconFor(e.spec.base)}
       <span class="tool__name">${esc(e.sponsor ? e.sponsor.brand : t(`item_${e.spec.base}`))}</span>
       ${budget}

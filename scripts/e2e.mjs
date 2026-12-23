@@ -1600,6 +1600,98 @@ try {
     await ch.close();
   }
 
+  // 판을 닦는 중에 뜨는 알림 띠는 안내 글·오염 견본·청소 화면을 가리지 않는다 — 12-15 발견.
+  // 알림이 늘 화면 위에서 70px 자리에, 폭도 화면 절반까지만 잡혀 '새 아이템: …' 이 네댓 줄로 안내 글 둘째 줄·견본 줄·청소 화면 윗부분을 2~3초 덮었다.
+  {
+    for (const [locale, area, stage] of [['ko-KR', 'living', 3], ['ko-KR', 'kitchen', 25], ['en-US', 'kitchen', 25], ['ja-JP', 'kitchen', 25]]) {
+      const ct = await browser.newContext({ ...phone, locale, hasTouch: false });
+      const pt = await ct.newPage();
+      pt.on('pageerror', (e) => errors.push(`[toast-place] ${e}`));
+      await pt.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pt.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await pt.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await pt.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pt.click(`[data-testid="area-${area}"]`);
+      await pt.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pt.click(`[data-testid="stage-${stage}"]`);
+      await pt.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await pt.click('[data-testid="start"]');
+      await pt.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pt.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(pt);
+      await pt.waitForSelector('.toast', { timeout: 6000 }); // 판 소개가 닫힌 뒤 '새 아이템' 알림
+      await pt.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const m = await pt.evaluate(() => {
+        const box = (sel) => { const q = document.querySelector(sel).getBoundingClientRect(); return { top: q.top, bottom: q.bottom, left: q.left, right: q.right }; };
+        const toasts = [...document.querySelectorAll('.toast')].map((e) => { const q = e.getBoundingClientRect(); return { top: q.top, bottom: q.bottom, left: q.left, right: q.right, play: e.classList.contains('toast--play') }; });
+        const back = box('[data-testid="back"]');
+        const under = document.elementFromPoint((back.left + back.right) / 2, (back.top + back.bottom) / 2);
+        return { toasts, hint: box('[data-el="hint"]'), legend: box('[data-el="legend"]'), canvas: box('[data-testid="canvas"]'), w: innerWidth, backHit: !!under?.closest('[data-testid="back"]') };
+      });
+      const cover = (a, b) => Math.round(Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)));
+      const worst = (b) => Math.max(...m.toasts.map((x) => cover(x, b)));
+      assert(m.toasts.length >= 1 && m.toasts.every((x) => x.play), `toast place: stage ${stage} (${locale}) shows its in-game notice in the top strip`);
+      // 견본 줄·청소 화면은 한 픽셀도 안 가린다. 안내 글 자리는 알림이 세 줄이 되는 드문 경우(판을 건너뛰어 새 아이템 10개를 한꺼번에 알릴 때)에만 윗가장자리 10px 까지 — 글꼴에 따라 줄 수가 달라져도 같은 기준으로 본다
+      assert(worst(m.hint) <= 10 && worst(m.legend) === 0 && worst(m.canvas) === 0, `toast place: stage ${stage} (${locale}) notice leaves the hint, the dirt chips and the cleaning area readable (covers ${worst(m.hint)}px / ${worst(m.legend)}px / ${worst(m.canvas)}px)`);
+      assert(m.toasts.every((x) => x.top >= 0 && x.left >= 0 && x.right <= m.w), `toast place: stage ${stage} (${locale}) notice stays inside the screen`);
+      assert(m.backHit, `toast place: stage ${stage} (${locale}) the back button under the notice still takes the tap`);
+      if (locale === 'ko-KR' && stage === 25) await pt.screenshot({ path: resolve(shots, 'toast-place.png') });
+      await ct.close();
+    }
+  }
+
+  // 도구·세제 칸의 이름은 잘리지 않고 다 보인다 — 12-22 발견.
+  // ① 남은 양 막대가 있는 세제 칸은 그림 + 두 줄 이름 + 막대가 칸 높이를 넘어 이름 둘째 줄 아랫부분이 잘렸다(세 언어 모두).
+  // ② 일본어는 띄어쓰기가 없어 줄이 안 바뀌고 'マルチク…' 'ガラスク…' 처럼 한 줄로 잘려 세제를 이름으로 구별할 수 없었다.
+  {
+    for (const [locale, area, stage] of [['ko-KR', 'kitchen', 25], ['en-US', 'kitchen', 25], ['ja-JP', 'kitchen', 25], ['en-US', 'garden', 60], ['ja-JP', 'garden', 60]]) {
+      const cn = await browser.newContext({ ...phone, locale, hasTouch: false });
+      const pn = await cn.newPage();
+      pn.on('pageerror', (e) => errors.push(`[tool-names] ${e}`));
+      await pn.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pn.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.force2d(true); window.__sparkle.setUnlocked(96, 3); window.__sparkle.setCoins(5000); });
+      await pn.waitForTimeout(400); // 저장이 끝난 뒤에 다시 연다
+      await pn.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+      await pn.click(`[data-testid="area-${area}"]`);
+      await pn.waitForSelector(`[data-testid="stage-${stage}"]`, { timeout: 10000 });
+      await pn.click(`[data-testid="stage-${stage}"]`);
+      await pn.waitForSelector('[data-testid="intro"]', { timeout: 10000 });
+      await pn.click('[data-testid="start"]');
+      await pn.waitForSelector('[data-testid="canvas"]', { timeout: 10000 });
+      await pn.evaluate(() => document.querySelectorAll('.modal').forEach((m) => m.remove()));
+      await closeHostIfOpen(pn);
+      await pn.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const names = await pn.evaluate(() =>
+        [...document.querySelectorAll('[data-el="toolbar"] .tool[data-item]')].map((b) => {
+          const n = b.querySelector('.tool__name');
+          const B = b.getBoundingClientRect(), N = n.getBoundingClientRect();
+          const bar = b.querySelector('.tool__budget')?.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(n).lineHeight);
+          return {
+            text: n.textContent, line, w: n.clientWidth, sw: n.scrollWidth, h: N.height, sh: n.scrollHeight, btnH: Math.round(B.height),
+            inside: N.top >= B.top - 0.5 && N.bottom <= B.bottom + 0.5 && N.left >= B.left - 0.5 && N.right <= B.right + 0.5,
+            overBar: bar ? Math.max(0, N.bottom - bar.top) : 0, barInside: bar ? bar.bottom <= B.bottom + 0.5 && bar.top >= B.top : true, hasBar: !!bar,
+          };
+        }),
+      );
+      // 이름이 필요한 줄 수(세 줄이 넘는 이름은 두 줄까지 — 그때만 말줄임표)를 통째로 보여 주는가. 반 픽셀 반올림 여유 1px
+      const shortBy = (n) => Math.min(n.sh, Math.round(n.line * 2)) - n.h;
+      const clipped = names.filter((n) => shortBy(n) > 1);
+      assert(names.length >= 8 && names.some((n) => n.hasBar) && clipped.length === 0, `tool names: stage ${stage} (${locale}) shows every tool and cleaner name with its lines whole (${names.length} names, cut: ${clipped.map((n) => `${n.text} -${shortBy(n).toFixed(1)}px`).join(', ') || 'none'})`);
+      const bad = names.filter((n) => !n.inside || n.overBar > 0.5 || !n.barInside);
+      assert(bad.length === 0, `tool names: stage ${stage} (${locale}) keeps each name inside its button and above the cleaner-left bar (${bad.map((n) => n.text).join(', ') || 'ok'})`);
+      assert(new Set(names.map((n) => n.btnH)).size === 1, `tool names: stage ${stage} (${locale}) buttons with and without the cleaner-left bar stay the same height (${[...new Set(names.map((n) => n.btnH))].join(', ')}px)`);
+      if (locale !== 'en-US') {
+        // 한국어·일본어 이름은 옆으로도 잘리지 않는다 (영어는 'All-purpose cleaner' 처럼 세 줄이 필요한 이름이 남아 있어 따로 본다)
+        const cut = names.filter((n) => n.sw > n.w + 1 || n.sh > n.h + 1);
+        assert(cut.length === 0, `tool names: stage ${stage} (${locale}) no name ends in an ellipsis (${cut.map((n) => n.text).join(', ') || 'none'})`);
+      }
+      if (locale === 'ja-JP') assert(names.some((n) => n.h > n.line * 1.5), `tool names: stage ${stage} (ja-JP) long Japanese names wrap onto a second line`);
+      if (stage === 60) await pn.locator('[data-el="toolbar"]').screenshot({ path: resolve(shots, `tool-names-${locale.slice(0, 2)}.png`) });
+      await cn.close();
+    }
+  }
+
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
   if (softFails.length) throw new Error(`${softFails.length} soft failure(s): ${softFails.join(' | ')}`);
   console.log('\nE2E PASSED');
