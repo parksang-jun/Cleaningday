@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 8,
+   "caption": "쏟았다! 문지르지 말고 꾹",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "room",
+   "stage": 17,
+   "caption": "침대에 쏟은 음료도 마른 걸레로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "interior",
+   "stage": 88,
+   "caption": "차 시트 얼룩까지 꾹꾹",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 1,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "쏟은 얼룩도 손가락으로 싹싹\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}

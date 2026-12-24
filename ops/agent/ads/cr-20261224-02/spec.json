@@ -1,0 +1,43 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 7,
+   "caption": "비 온 날 진흙 발자국은 스펀지로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "room",
+   "stage": 20,
+   "caption": "정전! 손전등 켜고 청소",
+   "take": 4.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "kitchen",
+   "stage": 28,
+   "caption": "냉장고 문 얼룩은 세제 뿌리고 스펀지로",
+   "take": 6,
+   "speed": 4,
+   "max": 32,
+   "from": 8
+  },
+  {
+   "area": "living",
+   "stage": 3,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "판마다 다른 청소, 96판\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}
