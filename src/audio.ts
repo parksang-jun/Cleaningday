@@ -117,15 +117,35 @@ const PROFILE: Record<ScrubProfile, { type: BiquadFilterType; freq: number; q: n
   steam: { type: 'highpass', freq: 3800, q: 0.5, gain: 0.6, lfo: 2.5, lfoDepth: 0.3 },
 };
 
+/**
+ * ASMR 모드: 배경음악을 끄고 청소 소리(문지르기·분사·뽀득)를 크게 듣는다.
+ * 음악 설정은 그대로 두고 이 모드가 켜진 동안만 음악을 잠재운다.
+ */
+let asmr = false;
+export const ASMR_SFX_GAIN = 1.5;
+const sfxLevel = () => (sfxEnabled ? (asmr ? ASMR_SFX_GAIN : 1) : 0);
+const bgmLevel = () => (bgmEnabled && !asmr ? 1 : 0);
+
+export function setAsmr(on: boolean): void {
+  asmr = on;
+  if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(sfxLevel(), ctx.currentTime, 0.05);
+  if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(bgmLevel(), ctx.currentTime, 0.15);
+}
+
+/** 지금 버스에 걸리는 크기 (검사용) */
+export function mixLevels(): { sfx: number; bgm: number } {
+  return { sfx: sfxLevel(), bgm: bgmLevel() };
+}
+
 export function setSoundEnabled(on: boolean): void {
   sfxEnabled = on;
   if (!on) stopScrub();
-  if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.02);
+  if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(sfxLevel(), ctx.currentTime, 0.02);
 }
 
 export function setMusicEnabled(on: boolean): void {
   bgmEnabled = on;
-  if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.1);
+  if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(bgmLevel(), ctx.currentTime, 0.1);
   if (on && unlocked) startMusic();
 }
 
@@ -154,10 +174,10 @@ export function unlockAudio(): void {
       comp.release.value = 0.12;
       master.connect(comp).connect(ctx.destination);
       sfxBus = ctx.createGain();
-      sfxBus.gain.value = sfxEnabled ? 1 : 0;
+      sfxBus.gain.value = sfxLevel();
       sfxBus.connect(master);
       bgmBus = ctx.createGain();
-      bgmBus.gain.value = bgmEnabled ? 1 : 0;
+      bgmBus.gain.value = bgmLevel();
       bgmBus.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -492,6 +512,14 @@ export const sfx = {
         noise(0.3, 0.4, { type: 'highpass', from: 2800, to: 5200, q: 0.6 }, 0.02);
         noise(0.22, 0.1, { type: 'highpass', from: 6000, q: 0.5 }, 0.16);
     }
+  },
+  /** 뽀득 — 매끈한 면이 깨끗해질 때 손끝에서 나는 소리. 짧게 올라가는 음에 떨림을 얹는다 */
+  squeak(amount = 0.5): void {
+    const f = 1500 + Math.random() * 700;
+    const g = 0.035 + 0.05 * Math.max(0, Math.min(1, amount));
+    tone(f, 0.07, 'sine', g, 0, f * 1.22);
+    tone(f * 1.5, 0.05, 'sine', g * 0.45, 0.015, f * 1.8);
+    noise(0.05, g * 0.9, { type: 'bandpass', from: 3200, to: 4600, q: 6 });
   },
   /** 반짝임 — 콤보가 오를수록 높고 또렷하게 */
   sparkle(combo = 0): void {

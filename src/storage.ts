@@ -9,6 +9,8 @@ export interface Settings {
   sound: boolean;
   music: boolean;
   haptics: boolean;
+  /** ASMR 모드: 음악을 끄고 청소 소리를 크게 */
+  asmr?: boolean;
   /** AI 쇼호스트 음성(TTS) */
   hostVoice: boolean;
   lang: 'auto' | 'ko' | 'en' | 'ja';
