@@ -1,7 +1,7 @@
 // Playwright 스모크 테스트: preview 서버 → 실제 포인터 드래그로 청소 → 발견·수첩·힌트 → 결과·코인 → 틀린 도구 무효과 → 제한시간 → 손상·위험 혼합 → 프리미엄 상점·스폰서 근거·실제 제품 몰
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -1292,7 +1292,9 @@ try {
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
       const diag = await pf.locator('[data-testid="diag"]').innerText();
-      assert(diag.includes('1.4.1') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
+      // 버전은 package.json 에서 읽는다 — 숫자를 박아 두면 버전을 올릴 때마다 이 검사가 깨진다 (1.5.0 에서 CI 실패)
+      const appVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version;
+      assert(diag.includes(appVersion) && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
       await cf.close();
     }
 
