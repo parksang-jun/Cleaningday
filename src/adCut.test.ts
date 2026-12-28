@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromError, sceneCut } from '../scripts/ad-cut.mjs';
+import { END_RETAKES, bestTake, fromError, sceneCut, shouldRetake } from '../scripts/ad-cut.mjs';
 
 // 홍보 영상(scripts/ad-montage.mjs)이 녹화한 판에서 어느 구간을 잘라 쓰는가.
 // 백로그(광고팀 11-26): 닦이는 양이 적은 앞부분을 건너뛰게 from 에 시작 초를 줄 수 있어야 한다.
@@ -57,5 +57,47 @@ describe('홍보 영상 장면 자르기', () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+  });
+});
+
+// 백로그(광고팀 12-24): 끝 장면 14판이 두 번 다 별 2개로 찍혔다(38초 / 목표 34초). 12-28 같은 코드로 다시 재니 22초 별 3개 —
+// 판이나 게임이 아니라 녹화 기기 빠르기에 따라 달라진다. 끝 장면은 별 3개가 나올 때까지 몇 번 다시 찍는다.
+describe('홍보 영상 끝 장면 다시 찍기', () => {
+  it('끝 장면이 별 3개가 아니면 다시 찍는다', () => {
+    expect(shouldRetake({ from: 'end', finished: true, stars: 2, tries: 1 })).toBe(true);
+    expect(shouldRetake({ from: 'end', finished: true, stars: 1, tries: 2 })).toBe(true);
+  });
+
+  it('끝까지 못 닦아 결과 화면이 없어도 다시 찍는다', () => {
+    expect(shouldRetake({ from: 'end', finished: false, stars: 0, tries: 1 })).toBe(true);
+  });
+
+  it('별 3개면 바로 쓴다', () => {
+    expect(shouldRetake({ from: 'end', finished: true, stars: 3, tries: 1 })).toBe(false);
+  });
+
+  it('앞 장면(결과 화면을 쓰지 않는 장면)은 다시 찍지 않는다', () => {
+    expect(shouldRetake({ from: 'start', finished: false, stars: 0, tries: 1 })).toBe(false);
+    expect(shouldRetake({ from: 8, finished: true, stars: 2, tries: 1 })).toBe(false);
+    expect(shouldRetake({ finished: true, stars: 2, tries: 1 })).toBe(false);
+  });
+
+  it('끝없이 찍지 않는다 — 처음 한 번 + 정해진 횟수까지', () => {
+    expect(END_RETAKES).toBe(2);
+    let tries = 0;
+    do tries++;
+    while (shouldRetake({ from: 'end', finished: true, stars: 2, tries }));
+    expect(tries).toBe(1 + END_RETAKES);
+    expect(shouldRetake({ from: 'end', finished: true, stars: 2, tries: 1, retakes: 0 })).toBe(false);
+  });
+
+  it('여러 번 찍었으면 끝까지 닦은 것, 그중 별이 많은 것을 쓴다(같으면 먼저 찍은 것)', () => {
+    const a = { finished: true, stars: 2, file: 'a' };
+    const b = { finished: false, stars: 0, file: 'b' };
+    const c = { finished: true, stars: 3, file: 'c' };
+    const d = { finished: true, stars: 2, file: 'd' };
+    expect(bestTake([a, b, c]).file).toBe('c');
+    expect(bestTake([b, a, d]).file).toBe('a');
+    expect(bestTake([b]).file).toBe('b');
   });
 });
