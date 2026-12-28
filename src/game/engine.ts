@@ -966,7 +966,7 @@ export class CleanSession {
     const reasons = new Map<string, { n: number; reason: NoEffectReason; dirt: DirtType; surface: SurfaceType }>()
     this.forEachInRadius(cx, cy, tool.radius, (i, w) => {
       if (isRinse) this.soak[i] = null // 헹굼: 세제를 씻어냄 (효과 판정은 헹굼 전 세제로)
-      const a = this.amount[i]
+      let a = this.amount[i]
       if (a <= 0) return
       const surface = this.surfaceAt(i)
       // 실외 전용 도구는 허용 표면 밖에서는 효과 없음
@@ -1004,7 +1004,13 @@ export class CleanSession {
       if (BLOT_DIRT.includes(dirt) && !tool.families.includes('steam')) {
         rate *= blotRate
         if (sp >= BLOT_FAST) {
-          if (this.shiftDirt(i, cx, cy, Math.min(a * 0.5, SMEAR_RATE * dt * w), SMEAR_REACH)) smeared = { dirt, surface }
+          if (this.shiftDirt(i, cx, cy, Math.min(a * 0.5, SMEAR_RATE * dt * w), SMEAR_REACH)) {
+            smeared = { dirt, surface }
+            // 번져 나간 만큼 이 칸은 줄었다 — 옮기기 전 값(a)으로 아래에서 다시 쓰면 옮긴 양이 복제된다(1.2~1.3)
+            if (this.type[i] !== DIRT_TYPES.indexOf(dirt)) return // 다 번져 나가 밑층(얼룩)이 드러남 — 이번 틱은 여기까지
+            a = this.amount[i]
+            if (a <= 0) return
+          }
         } else if (sp <= BLOT_SLOW) this.blotUntil = this.time + 0.25
       }
       // 찌든 때: 마지막 층은 일반 도구로는 더디다 (고성능 장비는 끝까지 같은 속도)
