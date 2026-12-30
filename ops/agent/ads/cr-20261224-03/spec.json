@@ -1,0 +1,44 @@
+{
+ "lang": "en",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 2,
+   "caption": "Sticky floor? Spray and wipe.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "bathroom",
+   "stage": 45,
+   "caption": "Power's out. Clean by flashlight.",
+   "take": 4.5,
+   "speed": 4,
+   "max": 32,
+   "from": 8
+  },
+  {
+   "area": "kitchen",
+   "stage": 25,
+   "caption": "Greasy stove? Degreaser first.",
+   "take": 6,
+   "speed": 4,
+   "max": 40,
+   "from": 14
+  },
+  {
+   "area": "living",
+   "stage": 1,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "Sparkle Clean",
+  "sub": "96 levels of satisfying cleaning\nFree on the App Store",
+  "take": 3.2
+ }
+}

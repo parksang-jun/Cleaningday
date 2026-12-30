@@ -1,7 +1,7 @@
 // Playwright 스모크 테스트: preview 서버 → 실제 포인터 드래그로 청소 → 발견·수첩·힌트 → 결과·코인 → 틀린 도구 무효과 → 제한시간 → 손상·위험 혼합 → 프리미엄 상점·스폰서 근거·실제 제품 몰
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -1292,7 +1292,9 @@ try {
       await pf.click('[data-act="settings"]');
       await pf.click('[data-testid="diag-open"]');
       const diag = await pf.locator('[data-testid="diag"]').innerText();
-      assert(diag.includes('1.4.1') && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
+      // 버전은 package.json 에서 읽는다 — 숫자를 박아 두면 버전을 올릴 때마다 이 검사가 깨진다 (1.5.0 에서 CI 실패)
+      const appVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version;
+      assert(diag.includes(appVersion) && diag.includes('blocked'), 'settings > diagnostics shows the app version and the last share error');
       await cf.close();
     }
 
@@ -1690,6 +1692,56 @@ try {
       if (stage === 60) await pn.locator('[data-el="toolbar"]').screenshot({ path: resolve(shots, `tool-names-${locale.slice(0, 2)}.png`) });
       await cn.close();
     }
+  }
+
+  // 닦는 손맛: 표면의 때가 닦은 자리만큼 걷힌다 · 결과 화면의 전·후 비교와 반짝 지수 · ASMR 모드 (2026-12-26)
+  {
+    const cf = await browser.newContext({ ...phone, locale: 'en-US', hasTouch: false });
+    const pf = await cf.newPage();
+    pf.on('pageerror', (e) => errors.push(String(e)));
+    await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await pf.evaluate(() => { window.__sparkle.skipTour(); window.__sparkle.setUnlocked(31, 3); window.__sparkle.setCoins(500); });
+    await pf.waitForTimeout(500);
+    await pf.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await pf.click('[data-act="settings"]');
+    assert((await pf.evaluate(() => window.__sparkle.mix())).bgm === 1, 'music bus is on before ASMR mode');
+    await pf.click('[data-testid="setting-asmr"]');
+    const mixOn = await pf.evaluate(() => window.__sparkle.mix());
+    assert(mixOn.bgm === 0 && mixOn.sfx > 1, `ASMR mode silences music and raises cleaning sounds (${JSON.stringify(mixOn)})`);
+    await pf.click('[data-testid="setting-asmr"]');
+    assert((await pf.evaluate(() => window.__sparkle.mix())).bgm === 1, 'turning ASMR mode off brings the music back');
+    await pf.click('.modal [data-act="close"]');
+    await pf.click('[data-testid="area-kitchen"]');
+    await pf.click('[data-testid="stage-25"]');
+    await pf.click('[data-testid="start"]');
+    await pf.waitForSelector('[data-testid="canvas"]');
+    await pf.waitForTimeout(700);
+    await pf.evaluate(() => { document.querySelectorAll('.modal,.toast').forEach((m) => m.remove()); window.__sparkle.holdPressure(true); });
+    const plan = await pf.evaluate(() => window.__sparkle.plan());
+    assert((await pf.evaluate(() => window.__sparkle.film())) === 0, 'the surface film starts untouched');
+    await pf.click(`.toolbar [data-item="${plan[0].toolId}"]`);
+    const box = await pf.locator('[data-testid="canvas"]').boundingBox();
+    const y = box.y + box.height * 0.93; // 얼룩이 없는 맨 아래 줄 — 얼룩이 없어도 닦은 자리는 걷혀야 한다
+    await pf.mouse.move(box.x + box.width * 0.1, y);
+    await pf.mouse.down();
+    for (let k = 0; k < 4; k++) for (let i = 0; i <= 12; i++) { await pf.mouse.move(box.x + box.width * (0.1 + 0.8 * (k % 2 ? 1 - i / 12 : i / 12)), y); await pf.waitForTimeout(16); }
+    await pf.mouse.up();
+    const wiped = await pf.evaluate(() => window.__sparkle.film());
+    assert(wiped > 0.02 && wiped < 0.5, `wiping one row clears the film only where the tool went (${wiped.toFixed(3)})`);
+    await pf.evaluate(() => window.__sparkle.clearAll());
+    await pf.waitForSelector('[data-testid="result"]', { timeout: 20000 });
+    assert((await pf.locator('[data-testid="before-after"] img').count()) === 2, 'the result shows a before/after comparison');
+    assert(/\d+%/.test(await pf.locator('[data-testid="shine"]').innerText()), 'the result shows the shine score');
+    const split0 = await pf.locator('[data-testid="before-after"]').evaluate((e) => e.style.getPropertyValue('--split'));
+    const bb = await pf.locator('[data-testid="before-after"]').boundingBox();
+    await pf.mouse.move(bb.x + bb.width * 0.7, bb.y + bb.height / 2);
+    await pf.mouse.down();
+    await pf.mouse.move(bb.x + bb.width * 0.6, bb.y + bb.height / 2);
+    await pf.mouse.up();
+    const split1 = await pf.locator('[data-testid="before-after"]').evaluate((e) => e.style.getPropertyValue('--split'));
+    assert(Math.abs(parseFloat(split1) - 60) < 3, `dragging the before/after bar moves it (${split0} → ${split1})`);
+    await pf.locator('[data-testid="result"]').screenshot({ path: resolve(shots, 'result-before-after.png') });
+    await cf.close();
   }
 
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);

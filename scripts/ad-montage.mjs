@@ -7,6 +7,7 @@
 //   take: 그 장면을 몇 초 쓸지(나레이션이 더 길면 그만큼 늘어난다) · from: "start"(더러운 화면부터), "end"(반짝 결과까지)
 //   또는 숫자(녹화 시작부터 몇 초째부터 — 닦이는 양이 적은 앞부분을 건너뛴다. 빨리 감기 전 녹화 기준 초. 너무 크면 끝에 맞춘다)
 //   photo: 사진 장면 — 게임 화면 대신 사진 한 장(저장소 기준 경로)을 천천히 당겨 보여 준다. caption·say·take·zoom('in'|'out')·note(작은 안내 글)
+//   from: "end" 장면은 결과 화면이 별 3개가 아니면 두 번까지 다시 찍어 가장 나은 것을 쓴다(녹화 기기가 느린 날 대비). 결과에 stars·takes 로 나온다
 //   speed: 빨리 감기 배율(1~4, 기본 1) — 화면 구석에 x3 처럼 표시된다
 //   say: 나레이션(한국어·영어 — scripts/ad-voice.py). 비우면 그 장면은 게임 소리만.
 //   맨 위에 "voice": 0~9(0~4 남성, 5~9 여성 계열, 기본 5), "voiceSpeed": 0.8~1.3(기본 1.05) 을 줄 수 있다.
@@ -16,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { fromError, sceneCut } from './ad-cut.mjs';
+import { bestTake, fromError, sceneCut, shouldRetake } from './ad-cut.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const arg = (k, d) => {
@@ -98,11 +99,17 @@ try {
       report.push({ scene: `photo ${sc.photo}`, seconds: Number(dur.toFixed(1)), narration: !!voice });
       continue;
     }
-    const raw = resolve(tmp, `raw${n}.mp4`);
-    const a = ['scripts/ad-clip.mjs', '--area', sc.area, '--stage', String(sc.stage), '--lang', LANG, '--out', raw, '--max', String(sc.max ?? 30)];
-    if (sc.steps) a.push('--steps', sc.steps);
-    if (sc.caption) a.push('--hook', sc.caption);
-    const info = JSON.parse(run('node', a).trim().split('\n').find((l) => l.startsWith('{')));
+    // 끝 장면(from: "end")은 별 3개 결과 화면이 나올 때까지 다시 찍는다(규칙은 scripts/ad-cut.mjs) — 녹화 기기가 느린 날은 같은 판도 별 2개로 끝난다
+    const takes = [];
+    do {
+      const file = resolve(tmp, `raw${n}-${takes.length + 1}.mp4`);
+      const a = ['scripts/ad-clip.mjs', '--area', sc.area, '--stage', String(sc.stage), '--lang', LANG, '--out', file, '--max', String(sc.max ?? 30)];
+      if (sc.steps) a.push('--steps', sc.steps);
+      if (sc.caption) a.push('--hook', sc.caption);
+      takes.push({ ...JSON.parse(run('node', a).trim().split('\n').find((l) => l.startsWith('{'))), file });
+    } while (shouldRetake({ from: sc.from, ...takes.at(-1), tries: takes.length }));
+    const info = bestTake(takes);
+    const raw = info.file;
     const voice = narrate(sc.say, `say${n}`);
     const want = Math.max(sc.take ?? 5, voice ? seconds(voice) + 0.7 : 0);
     // speed: 빨리 감기 배율(1~4). 어려운 판은 녹화가 사람보다 느려서, 빨리 감아야 닦이는 모습이 보인다. 화면에 배율을 표시한다
@@ -117,7 +124,7 @@ try {
       ff(['-ss', ss.toFixed(2), '-t', src.toFixed(2), '-i', raw, '-filter_complex', `[0:v]${fade}[v];[0:a]${tempo}anull[a]`, '-map', '[v]', '-map', '[a]', '-t', len.toFixed(2), ...ENC], out);
     }
     parts.push(out);
-    report.push({ scene: n, area: sc.area, stage: sc.stage, seconds: Number(len.toFixed(1)), from: Number(ss.toFixed(1)), finished: info.finished, sound: info.sound, narration: !!voice });
+    report.push({ scene: n, area: sc.area, stage: sc.stage, seconds: Number(len.toFixed(1)), from: Number(ss.toFixed(1)), finished: info.finished, stars: info.stars, gameSeconds: info.gameSeconds, takes: takes.length, sound: info.sound, narration: !!voice });
   }
 
   if (spec.end) {
@@ -149,6 +156,7 @@ try {
   ff(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart'], OUT);
   console.log(JSON.stringify({ out: OUT, seconds: Number(seconds(OUT).toFixed(1)), scenes: report }, null, 1));
   if (report.some((r) => r.finished === false)) console.log('주의 - 끝까지 닦지 못한 장면이 있습니다. 그 장면의 steps 를 고치세요(from: "end" 장면은 결과 화면이 안 나옵니다).');
+  if (report.some((r) => r.takes > 1 && r.finished && r.stars < 3)) console.log('주의 - 끝 장면을 다시 찍어도 별 3개가 아닙니다. 더 쉬운 판으로 바꾸세요.');
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

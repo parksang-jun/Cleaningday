@@ -5,6 +5,7 @@ import { DEBRIS, makeGrimeTexture } from './grime';
 import { makeResidueTexture, sprayLook, type SprayStyle } from './sprayfx';
 import { paintLevel } from './scene';
 import { levelPhotoKey, loadScenePhotos } from './photos';
+import { eraseFilm, FILM_SPOTLESS, FilmGrid, filmStyleFor, paintFilm } from './film';
 
 interface Sparkle {
   x: number;
@@ -135,6 +136,13 @@ export class Renderer {
   private foamMask = document.createElement('canvas');
   private gloss = document.createElement('canvas');
   private snap = document.createElement('canvas');
+  /** 표면 전체에 깔린 때 (film.ts) — 도구가 지나간 자리를 바로 걷어 낸다 */
+  private film = document.createElement('canvas');
+  private filmGrid: FilmGrid | null = null;
+  private wipeFrom: { x: number; y: number; t: number } | null = null;
+  private spotless = false;
+  /** 때를 구석구석 다 걷어 냈을 때 한 번 */
+  onSpotless: (() => void) | null = null;
   private masks = new Map<number, { canvas: HTMLCanvasElement; img: ImageData }>();
   private textures = new Map<number, HTMLCanvasElement>();
   private foamTex = new Map<SprayStyle, HTMLCanvasElement>();
@@ -247,6 +255,10 @@ export class Renderer {
     this.subNoise = valueNoise(1, 0.62, 1.12);
     this.warpX = valueNoise(1.5, -0.55, 0.55);
     this.warpY = valueNoise(1.5, -0.55, 0.55);
+    this.filmGrid = new FilmGrid(s.w, s.h);
+    paintFilm(this.film, s.w, s.h, filmStyleFor(s.level.area), s.level.seed);
+    this.wipeFrom = null;
+    this.spotless = false;
     this.resize();
     // 이 판에 나오는 오염 질감을 미리 만들어 둔다 (플레이 중 끊김 방지)
     const types = new Set<number>();
@@ -521,6 +533,41 @@ export class Renderer {
     this.sweepT = 0;
   }
 
+  /**
+   * 도구가 (x,y) 를 반경 r(칸)로 지나갔다 — 그 자리의 때를 걷어 내고 걷힌 양(칸 수)을 돌려준다.
+   * 직전 점과 이어서 띠 모양으로 걷는다(빠르게 그어도 끊기지 않게). 손을 떼면 endWipe().
+   */
+  wipeFilm(x: number, y: number, r: number): number {
+    const f = this.filmGrid;
+    if (!f) return 0;
+    const now = performance.now();
+    const from = this.wipeFrom && now - this.wipeFrom.t < 250 && Math.hypot(x - this.wipeFrom.x, y - this.wipeFrom.y) < 12 ? this.wipeFrom : { x, y };
+    const removed = f.wipe(from.x, from.y, x, y, r);
+    if (removed > 0.01) {
+      eraseFilm(this.film, from.x, from.y, x, y, r);
+      // 걷힌 자리에 반짝임: 많이 걷힐수록 더
+      const n = Math.min(3, Math.floor(removed / 14 + Math.random()));
+      for (let k = 0; k < n; k++) {
+        this.sparkles.push({ x: x + (Math.random() - 0.5) * r * 1.6, y: y + (Math.random() - 0.5) * r * 1.6, life: 0.9, size: 0.5 + Math.random() * 0.9, hue: 0 });
+      }
+      if (!this.spotless && f.cleared >= FILM_SPOTLESS) {
+        this.spotless = true;
+        this.onSpotless?.();
+      }
+    }
+    this.wipeFrom = { x, y, t: now };
+    return removed;
+  }
+
+  endWipe() {
+    this.wipeFrom = null;
+  }
+
+  /** 때가 걷힌 비율 0~1 ("반짝 지수") */
+  get filmCleared(): number {
+    return this.filmGrid ? this.filmGrid.cleared : 1;
+  }
+
   /** 틀린 도구: 커서가 잠깐 붉게 흔들림 */
   shake() {
     this.shakeUntil = performance.now() + 450;
@@ -529,7 +576,24 @@ export class Renderer {
   /** 전후 리빌 시작 — 현재(더러운) 화면 스냅샷을 닦아내듯 사선으로 지움 */
   startReveal(done: () => void) {
     if (!this.hasSnap) this.snapshot();
+    // 남은 때는 마지막 빛 쓸기에 함께 걷힌다 (걷힌 비율은 그대로 둔다 — 결과 화면의 반짝 지수)
+    const fg = this.film.getContext('2d');
+    if (fg) fg.clearRect(0, 0, this.film.width, this.film.height);
     this.reveal = { t: 0, done };
+  }
+
+  /** 지금 화면을 작은 사진으로 (결과 화면의 전·후 비교용) */
+  shot(maxW = 420): string {
+    try {
+      const c = document.createElement('canvas');
+      const k = Math.min(1, maxW / Math.max(1, this.canvas.width));
+      c.width = Math.max(1, Math.round(this.canvas.width * k));
+      c.height = Math.max(1, Math.round(this.canvas.height * k));
+      c.getContext('2d')!.drawImage(this.canvas, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.74);
+    } catch {
+      return '';
+    }
   }
 
   /** 시작 직후 더러운 화면 저장 (전후 비교용) */
@@ -736,9 +800,12 @@ export class Renderer {
       return;
     }
 
-    // 광택 마감: 고성능 장비로 지운 칸은 은은한 광이 돌고 드문드문 반짝인다
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    // 표면 전체에 깔린 때 — 닦은 자리만 사진이 또렷하게 드러난다
+    if (this.film.width > 0) ctx.drawImage(this.film, 0, 0, W, H);
+
+    // 광택 마감: 고성능 장비로 지운 칸은 은은한 광이 돌고 드문드문 반짝인다
     if (s.shineCells > 0 && this.glossImg) {
       if (this.glossCount !== s.shineCells) {
         this.glossCount = s.shineCells;
@@ -795,7 +862,7 @@ export class Renderer {
     if (dirty > 0.02) {
       ctx.save();
       ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = `rgba(108,110,116,${(0.3 * dirty).toFixed(3)})`;
+      ctx.fillStyle = `rgba(108,110,116,${(0.12 * dirty).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }

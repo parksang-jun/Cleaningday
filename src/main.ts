@@ -3,7 +3,7 @@ import './style.css';
 import { Capacitor } from '@capacitor/core';
 import { AdsController } from './ads';
 import { track } from './analytics';
-import { audioDebug, suspendAudioForTest, duckMusic, installAudioUnlock, scrubSound, setMusicEnabled, setSoundEnabled, sfx, stopScrub, unlockAudio, type ScrubProfile, type ScrubTarget } from './audio';
+import { audioDebug, suspendAudioForTest, duckMusic, installAudioUnlock, mixLevels, scrubSound, setAsmr, setMusicEnabled, setSoundEnabled, sfx, stopScrub, unlockAudio, type ScrubProfile, type ScrubTarget } from './audio';
 import { resolveTiming } from './game/bot';
 import { BASE_TOOLS, DIRT_COLOR, DIRT_SURFACES, DIRT_TYPES, familyItem, RECIPES, recipesFor, SURFACES, type CleanerFamily, type DetergentId, type DetergentSpec, type DirtType, type SurfaceType, type ToolFamily, type ToolId, type ToolSpec } from './game/catalog';
 import { CleanSession, recipeKey, scoreSession, type Result, type SessionEvent, type Timing } from './game/engine';
@@ -1100,6 +1100,8 @@ interface GameState {
   raf: number;
   last: number;
   frames: number;
+  /** 시작할 때의 화면 (결과 화면 전·후 비교) */
+  beforeShot: string;
   sprayCooldown: number;
   sparkleCooldown: number;
   trials: Set<string>;
@@ -1249,6 +1251,7 @@ function startLevel(id: number) {
     raf: 0,
     last: performance.now(),
     frames: 0,
+    beforeShot: '',
     sprayCooldown: 0,
     sparkleCooldown: 0,
     trials: new Set(),
@@ -1290,6 +1293,14 @@ function startLevel(id: number) {
   renderer.setSession(session);
   // 남은 오염 고리가 처음 뜰 때 한 번 알려 준다
   renderer.onLocate = () => toast(esc(t('locateHint')));
+  renderer.onSpotless = () => {
+    // 표면의 때를 구석구석 다 걷어 냈다 — 화면 가득 빛이 쓸고 지나간다
+    renderer.sweep();
+    renderer.celebrate(26);
+    sfx.shine(0.75);
+    haptic('medium');
+    pop(t('spotless'), 'pop--praise');
+  };
   renderer.onMilestone = (m) => {
     sfx.shine(m);
     haptic('light');
@@ -1340,7 +1351,10 @@ function startLevel(id: number) {
       if (sp) game.view3d.setTool(sp.kind === 'tool' ? sp.families[0] : 'spray');
       game.view3d.draw(dt);
     }
-    if (++game.frames === 3) game.renderer.snapshot(); // 전후 비교용 "더러운" 화면
+    if (++game.frames === 3) {
+      game.renderer.snapshot(); // 전후 비교용 "더러운" 화면
+      game.beforeShot = game.renderer.shot();
+    }
     game.raf = requestAnimationFrame(loop);
   };
   game.raf = requestAnimationFrame(loop);
@@ -1898,6 +1912,7 @@ function bindInput(canvas: HTMLCanvasElement) {
     }
     game.queue = [];
     if (game.renderer.cursor) game.renderer.cursor.active = false;
+    game.renderer.endWipe();
     stopScrub();
   };
   canvas.addEventListener('pointerdown', down);
@@ -2098,6 +2113,60 @@ function onDiscovered(dirt: DirtType, tool: ToolFamily, cleaner: CleanerFamily |
   }
 }
 
+/** 결과 화면의 전·후 비교: 처음에 막대가 스르륵 지나가며 깨끗해진 화면을 보여 주고, 그 뒤로는 끌어서 견줘 본다 */
+function bindBeforeAfter(root: HTMLElement) {
+  const ba = root.querySelector<HTMLElement>('[data-el="ba"]');
+  if (!ba) return;
+  const set = (pct: number) => ba.style.setProperty('--split', `${Math.max(0, Math.min(100, pct))}%`);
+  let touched = false;
+  const t0 = performance.now();
+  const auto = (now: number) => {
+    if (touched || !ba.isConnected) return;
+    const p = Math.min(1, (now - t0 - 350) / 1300);
+    if (p > 0) set(100 - 72 * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(auto);
+  };
+  requestAnimationFrame(auto);
+  const move = (e: PointerEvent) => {
+    const r = ba.getBoundingClientRect();
+    set(((e.clientX - r.left) / Math.max(1, r.width)) * 100);
+  };
+  ba.addEventListener('pointerdown', (e) => {
+    touched = true;
+    ba.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  ba.addEventListener('pointermove', (e) => {
+    if (e.buttons || e.pointerType === 'touch') {
+      touched = true;
+      move(e);
+    }
+  });
+}
+
+/** 때가 걷힐 때의 손맛: 손끝 진동(잘게, 자주)과 매끈한 면의 '뽀득' 소리 */
+let lastWipeTick = 0;
+let lastSqueak = 0;
+const SQUEAKY = new Set(['glass', 'ceramic', 'tile', 'steel', 'metal', 'plastic', 'vinyl']);
+function wipeFeel(wiped: number, spec: { base: string }, at: { x: number; y: number }) {
+  const g = game;
+  if (!g) return;
+  const now = performance.now();
+  if (wiped > 4 && now - lastWipeTick > 70) {
+    lastWipeTick = now;
+    haptic('light');
+  }
+  if (wiped > 10 && now - lastSqueak > 260) {
+    const s = g.session;
+    const ci = Math.min(s.h - 1, Math.max(0, Math.floor(at.y))) * s.w + Math.min(s.w - 1, Math.max(0, Math.floor(at.x)));
+    const surface = SURFACES[s.surfaceIdx[ci]];
+    if (SQUEAKY.has(surface) && spec.base !== 'vacuum') {
+      lastSqueak = now;
+      sfx.squeak(Math.min(1, wiped / 40));
+    }
+  }
+}
+
 function step(dt: number) {
   const g = game;
   if (!g || g.finished || g.failed || g.paused) return;
@@ -2121,10 +2190,14 @@ function step(dt: number) {
     const each = dt / pts.length;
     const before = g.session.cleanliness;
     g.used.add(spec.id);
+    let wiped = 0;
     for (const p of pts) {
       const evs = spec.kind === 'tool' ? g.session.scrub(spec, p.x, p.y, each) : g.session.spray(spec, p.x, p.y, each);
       handleEvents(evs);
+      // 도구가 지나간 자리는 표면의 때가 바로 걷힌다 (보이는 것만 — 규칙·시간과는 무관)
+      if (spec.kind === 'tool') wiped += g.renderer.wipeFilm(p.x, p.y, spec.radius);
     }
+    if (wiped > 0) wipeFeel(wiped, spec, at);
     if (spec.kind === 'detergent') {
       g.renderer.sprayFx(spec, at.x, at.y, spec.radius);
       if (g.sprayCooldown <= 0) {
@@ -2316,7 +2389,16 @@ function finishLevel() {
   const timing = g.timing;
   const discoveries = g.discoveries;
   // 전후 리빌(더러운 화면 → 깨끗한 화면) 뒤 결과
-  setTimeout(() => game?.renderer.startReveal(() => setTimeout(() => showResult(level, timing, result, discoveries, extra), 350)), 300);
+  extra.shine = g.renderer.filmCleared;
+  extra.before = g.beforeShot;
+  setTimeout(
+    () =>
+      game?.renderer.startReveal(() => {
+        extra.after = game?.renderer.shot() ?? '';
+        setTimeout(() => showResult(level, timing, result, discoveries, extra), 350);
+      }),
+    300,
+  );
 }
 
 interface ResultExtra {
@@ -2325,6 +2407,11 @@ interface ResultExtra {
   maxCombo: number;
   /** 이 판의 예전 최고 기록보다 빨랐나 */
   record: boolean;
+  /** 반짝 지수: 표면의 때를 얼마나 구석구석 걷어 냈나 (0~1) */
+  shine?: number;
+  /** 전·후 사진 */
+  before?: string;
+  after?: string;
   challenge?: LevelDef['challenge'];
 }
 
@@ -2676,6 +2763,18 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
   const found = discoveries.length
     ? `<div class="result__found"><b>${t('discoveries')}</b>${discoveries.map((d) => `<span class="recipe">${dirtSwatch(d.dirt)}${esc(t(`dirt_${d.dirt}`))} = ${esc(d.cleaner ? `${familyName(d.cleaner)} + ${familyName(d.tool)}` : familyName(d.tool))}</span>`).join('')}</div>`
     : '';
+  // 전·후 비교: 가운데 막대를 끌어 더러웠던 화면과 깨끗해진 화면을 견줘 본다
+  const beforeAfter =
+    extra?.before && extra.after
+      ? `<div class="ba" data-el="ba" data-testid="before-after" style="--split:100%">
+          <img class="ba__img" src="${extra.after}" alt="">
+          <div class="ba__before"><img class="ba__img" src="${extra.before}" alt=""></div>
+          <span class="ba__bar"></span>
+          <span class="ba__tag ba__tag--l">${esc(t('baBefore'))}</span><span class="ba__tag ba__tag--r">${esc(t('baAfter'))}</span>
+        </div>`
+      : '';
+  const shinePct = Math.round((extra?.shine ?? 0) * 100);
+  const shineLine = extra?.shine !== undefined ? `<p class="result__shine" data-testid="shine">✨ ${esc(t(shinePct >= 97 ? 'shineSpotless' : 'shineLine', { pct: shinePct }))}</p>` : '';
   const polish = r.polish > 0 ? `<p class="result__polish" data-testid="polish">${esc(t(r.polishBonus > 0 ? 'polishLine' : 'polishLineNoCoins', { pct: Math.round(r.polish * 100), c: r.polishBonus }))}</p>` : '';
   const foundTips = [...new Set(discoveries.map((d) => tipForFamilies(d.dirt, d.tool, d.cleaner, mainSurfaceOf(d.dirt) as SurfaceType)).filter((x): x is CleaningTip => Boolean(x)))];
   const tipsBlock = foundTips.length ? `<div class="result__tips" data-testid="result-tips"><b>${t('tipMatched')}</b>${foundTips.map((tp) => tipHtml(tp, true)).join('')}</div>` : '';
@@ -2691,7 +2790,9 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
       ${confetti}
       <h2>${t('done')}</h2>
       <div class="result__stars">${[0, 1, 2].map((i) => `<span class="${i < r.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.2}s">★</span>`).join('')}</div>
+      ${beforeAfter}
       <p class="muted">${t('time')} ${r.timeSec}s · ${t('par', { s: timing.parSec })}</p>
+      ${shineLine}
       ${recordBadge}
       ${penalties.length ? `<ul class="penalties">${penalties.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
       <p class="result__coins" data-el="coins">${t('reward', { c: coinsShown })}</p>
@@ -2741,6 +2842,7 @@ function showResult(level: LevelDef, timing: Timing, r: Result, discoveries: Gam
           openGate();
         }),
       );
+      bindBeforeAfter(root);
       root.querySelector('[data-act="retry"]')!.addEventListener('click', () => after(() => startLevel(level.id)));
       // 별 3개 재도전: 아직 없는 프로 장비를 전부 한 판만 빌려 같은 판을 다시 한다
       root.querySelector('[data-act="star-retry"]')?.addEventListener('click', () => {
@@ -3145,6 +3247,7 @@ function openSettings() {
     `<h2>${t('settings')}</h2>
     <label class="setting"><span>${t('sound')}</span><input type="checkbox" data-k="sound" ${s.sound ? 'checked' : ''}></label>
     <label class="setting"><span>${t('music')}</span><input type="checkbox" data-k="music" ${s.music ? 'checked' : ''}></label>
+    <label class="setting"><span>${t('asmrMode')}<small class="muted setting__hint">${t('asmrHint')}</small></span><input type="checkbox" data-k="asmr" data-testid="setting-asmr" ${s.asmr ? 'checked' : ''}></label>
     <label class="setting"><span>${t('haptics')}</span><input type="checkbox" data-k="haptics" ${s.haptics ? 'checked' : ''}></label>
     <label class="setting"><span>${t('hostVoice')}</span><input type="checkbox" data-k="hostVoice" ${s.hostVoice ? 'checked' : ''}></label>
     ${notifySupported() ? `<label class="setting"><span>${t('notifications')}</span><input type="checkbox" data-k="notify" data-testid="setting-notify" ${s.notify !== false ? 'checked' : ''}></label>` : ''}
@@ -3163,6 +3266,7 @@ function openSettings() {
           unlockAudio();
           setSoundEnabled(s.sound);
           setMusicEnabled(s.music);
+          setAsmr(Boolean(s.asmr));
           if (s.sound) sfx.ui();
           persist();
           if (inp.dataset.k === 'notify') void (inp.checked ? refreshComebackNotifications(todayKey()) : cancelComebackNotifications());
@@ -3292,6 +3396,8 @@ declare global {
       forceMess: () => void;
       setShield: (sec: number) => void;
       holdPressure: (on: boolean) => void;
+      film: () => number;
+      mix: () => { sfx: number; bgm: number };
       gearTip: (reason: 'slow' | 'mess' | 'fail', dirt?: string) => boolean;
       itemSpec: (id: string) => { power?: number; radius: number } | null;
       setCoins: (n: number) => void;
@@ -3375,6 +3481,9 @@ function exposeDebug() {
     holdPressure: (on: boolean) => {
       if (game) game.holdPressure = on;
     },
+    // 테스트용: 표면의 때(막)를 걷어 낸 비율, 소리 버스 크기
+    film: () => game?.renderer.filmCleared ?? 0,
+    mix: () => mixLevels(),
     force2d: (on: boolean) => {
       getStore().settings.use3d = !on;
       persist();
@@ -3446,6 +3555,7 @@ async function boot() {
   setLang(detectLang(s.lang));
   setSoundEnabled(s.sound);
   setMusicEnabled(s.music);
+  setAsmr(Boolean(s.asmr));
   installAudioUnlock(); // 첫 터치에서 오디오 잠금 해제 (+ iOS 무음 스위치 우회) → 배경음악 시작
   installOpsCounters();
   reloadItems();

@@ -215,6 +215,9 @@ try {
   await p.waitForTimeout(finished ? 2200 : 600); // 결과 화면(반짝임)을 잠깐 보여 준다
   const total = Date.now() - t0;
   const remain = finished ? 0 : await left();
+  // 결과 화면의 별 수와 판을 끝낸 시간(게임 시계). 녹화 기기가 느린 날은 같은 판도 별이 줄어든다 — 묶음 스크립트가 보고 다시 찍는다
+  const stars = finished ? await p.locator('[data-testid="result"] .result__stars span.on').count() : 0;
+  const gameSec = await p.evaluate(() => { const s = window.__sparkle.session(); return s ? Math.round(s.time) : null; });
   // 소리: 녹음을 멈추고 꺼내 온다. 녹음이 시작된 시각으로 화면과 맞춘다
   const audio = await p.evaluate(async () => (window.__adAudio ? { at: window.__adAudio.startedAt, b64: await window.__adAudio.stop() } : null));
   await ctx.close();
@@ -239,7 +242,7 @@ try {
   }
   const r = spawnSync('ffmpeg', args, { stdio: 'inherit' });
   if (r.status !== 0) throw new Error('ffmpeg 변환 실패');
-  console.log(JSON.stringify({ out: OUT, seconds: Number(dur), sound: !!(audio && audio.b64.length > 1000), finished, remaining: Number(remain.toFixed(2)), cleaned: Number((startLeft > 0 ? 1 - remain / startLeft : 1).toFixed(2)), steps: order }));
+  console.log(JSON.stringify({ out: OUT, seconds: Number(dur), sound: !!(audio && audio.b64.length > 1000), finished, stars, gameSeconds: gameSec, remaining: Number(remain.toFixed(2)), cleaned: Number((startLeft > 0 ? 1 - remain / startLeft : 1).toFixed(2)), steps: order }));
   if (!finished) console.log('주의 - 판을 끝까지 닦지 못했습니다. --steps 순서를 바꾸거나 --max 를 늘리세요.');
   ok = true;
 } finally {
