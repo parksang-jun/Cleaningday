@@ -1,0 +1,42 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 4,
+   "caption": "새해 첫 청소, 창문부터 뽀득",
+   "take": 4.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "room",
+   "stage": 21,
+   "caption": "책상 얼룩은 뿌리고 문지르기",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "garden",
+   "stage": 63,
+   "caption": "마당 담장은 호스로 시원하게",
+   "take": 6.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 5,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "새해 첫 청소는 손가락으로\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}

@@ -1,0 +1,42 @@
+{
+ "lang": "en",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 12,
+   "caption": "New year, clean slate.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "bathroom",
+   "stage": 37,
+   "caption": "Soap scum? Spray, then scrub.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "garden",
+   "stage": 51,
+   "caption": "Mossy patio? Pressure wash.",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 1,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "Sparkle Clean",
+  "sub": "Start the year sparkling\nFree on the App Store",
+  "take": 3.2
+ }
+}

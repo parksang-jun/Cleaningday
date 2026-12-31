@@ -1,0 +1,43 @@
+{
+ "lang": "ko",
+ "scenes": [
+  {
+   "area": "living",
+   "stage": 11,
+   "caption": "생일 파티 끝! 어디부터 치우죠?",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "room",
+   "stage": 24,
+   "caption": "얼룩은 세제 뿌리고 걸레로",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26,
+   "from": 6
+  },
+  {
+   "area": "interior",
+   "stage": 94,
+   "caption": "아이들 태운 뒷좌석까지",
+   "take": 5.5,
+   "speed": 4,
+   "max": 26
+  },
+  {
+   "area": "living",
+   "stage": 3,
+   "take": 6.5,
+   "speed": 2,
+   "from": "end",
+   "max": 50
+  }
+ ],
+ "end": {
+  "title": "싹싹 클린",
+  "sub": "어질러진 집도 손가락으로 싹싹\nApp Store 에서 '싹싹 클린' 검색",
+  "take": 3.2
+ }
+}
